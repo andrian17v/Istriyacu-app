@@ -877,7 +877,7 @@
     function renderBudgetIndicator(s) {
       const rows = s.envRows.filter(e => !e.isSavings).map(e => {
         const ratio = e.effective > 0 ? e.spent / e.effective : (e.spent > 0 ? 2 : 0);
-        const [color, label] = ratio > 1 ? ['#E5486D', 'Over budget'] : ratio >= 0.75 ? ['#D98A16', 'Menipis'] : ['#129E73', 'Aman'];
+        const [color, label] = ratio >= 1 ? ['#E5486D', ratio > 1 ? 'Over budget' : 'Habis'] : ratio >= 0.75 ? ['#F97316', 'Menipis'] : ['#129E73', 'Aman'];
         return `<div>
           <div class="flex items-center justify-between gap-2 text-xs">
             <span class="flex items-center gap-2 min-w-0 font-bold"><span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:${color}"></span><span class="truncate">${escapeHtml(e.name)}</span></span>
@@ -1015,6 +1015,23 @@
       return `<span class="font-extrabold ${d >= 0 ? 'text-[#0E8F67]' : 'text-[#D6335C]'}">${d >= 0 ? '▲' : '▼'} ${formatRp(Math.abs(d))} (${from > 0 ? (d / from * 100).toFixed(2).replace('.', ',') : 0}%)</span>`;
     }
 
+    function syncForexForm() {
+      const box = document.getElementById('as-rate-box');
+      if (!box) return;
+      const fx = document.getElementById('as-kind').value === 'forex';
+      box.hidden = !fx;
+      document.getElementById('as-value-box').hidden = fx;
+      document.getElementById('as-value').required = !fx;
+      ['as-rate', 'as-qty', 'as-symbol'].forEach(id => { document.getElementById(id).required = fx; });
+      if (!fx) return;
+      const rate = document.getElementById('as-rate');
+      const live = typeof fxRates === 'object' && fxRates?.[document.getElementById('as-symbol').value.trim().toUpperCase()];
+      if (live && !rate.dataset.typed) rate.value = live;
+      const total = Math.round((Number(document.getElementById('as-qty').value) || 0) * (Number(rate.value) || 0));
+      document.getElementById('as-value').value = total;
+      document.getElementById('as-converted').textContent = 'Setara ' + formatRp(total, { masked: false });
+    }
+
     function showSuggest() {
       const box = document.getElementById('as-suggest');
       if (!box) return;
@@ -1030,7 +1047,7 @@
       box.querySelectorAll('[data-sg]').forEach(b => b.addEventListener('click', () => {
         input.value = b.dataset.sg;
         document.getElementById('as-name').value = list.find(([c]) => c === b.dataset.sg)[1];
-        showSuggest();
+        showSuggest(); syncForexForm();
       }));
     }
 
@@ -1054,21 +1071,26 @@
           return `<div class="rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-3 text-xs space-y-1">
             <div class="flex justify-between gap-2"><span class="truncate text-sm font-extrabold">${escapeHtml(a.symbol ? a.symbol + ' · ' : '')}${escapeHtml(a.name)}</span><button type="button" data-cl-edit="${a.id}" class="shrink-0 font-bold text-[#6A48CC]">Detail</button></div>
             <p class="text-[#6C6480]">${unit ? (state.hideBalance ? '••••' : a.qty.toLocaleString('id-ID', { maximumFractionDigits: 8 })) + ' unit · ' : ''}Modal ${formatRp(c)}</p>
-            <label class="block font-bold">${unit ? 'Harga terkini per unit (Rp)' : 'Nilai terkini (Rp)'}
-              <input type="number" min="0" step="any" required data-price="${a.id}" data-start="${now}" value="${now}" class="mt-1 w-full rounded-xl border-2 border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label>
+            ${kind === 'forex' ? `<label class="block font-bold">Jumlah (${escapeHtml(a.symbol || 'valas')})<input type="number" min="0" step="any" required data-qty="${a.id}" data-start="${a.qty || ''}" value="${a.qty || ''}" class="mt-1 w-full rounded-xl border-2 border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label>` : ''}
+            <label class="block font-bold">${kind === 'forex' ? 'Kurs: Rp per 1 ' + escapeHtml(a.symbol || 'unit') : unit ? 'Harga terkini per unit (Rp)' : 'Nilai terkini (Rp)'}
+              <input type="number" min="0" step="any" required data-price="${a.id}" data-start="${kind === 'forex' && !unit ? '' : now}" value="${kind === 'forex' && !unit ? '' : now}" class="mt-1 w-full rounded-xl border-2 border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label>
             <p>Nilai <b data-val="${a.id}">${formatRp(a.value)}</b> · <span data-pct="${a.id}">${pct(c, Number(a.value))}</span></p>
             ${a.priceAt ? `<p class="text-[#6C6480]">Sejak update sebelumnya: ${pct(a.prevValue, Number(a.value))} (${formatDateID(a.priceAt)})</p>` : ''}
           </div>`;
         }).join('') || '<p class="py-4 text-center text-xs text-[#6C6480]">Belum ada aset di sini.</p>'}
+          ${kind === 'forex' ? '<p class="text-center text-xs text-[#6C6480]">Kurs otomatis harian dari <a class="underline" target="_blank" rel="noopener" href="https://www.exchangerate-api.com">Exchange Rate API</a></p>' : ''}
           <div class="flex gap-2 pt-1"><button type="button" id="cl-add" class="flex-1 rounded-full bg-[#F1ECFF] py-3 text-xs font-extrabold text-[#6A48CC]">+ Tambah aset</button>
           ${list.length ? '<button type="submit" class="flex-1 rounded-full bg-[#8B6CE8] py-3 text-xs font-extrabold text-white">Simpan harga</button>' : ''}</div>
         </form>`;
     }
 
     function bindClass(kind) {
+      const qtyInput = id => document.querySelector(`[data-qty="${id}"]`);
       const newValue = i => {
         const a = state.assets.find(x => x.id === i.dataset.price);
-        return { a, value: Math.round((Number(i.value) || 0) * (a.qty > 0 ? a.qty : 1)) };
+        const q = qtyInput(a.id);
+        const qty = q ? Number(q.value) || 0 : (a.qty > 0 ? a.qty : 1);
+        return { a, qty, value: Math.round((Number(i.value) || 0) * qty) };
       };
       const inputs = document.querySelectorAll('[data-price]');
       inputs.forEach(i => i.addEventListener('input', () => {
@@ -1076,13 +1098,16 @@
         document.querySelector(`[data-val="${a.id}"]`).textContent = formatRp(value);
         document.querySelector(`[data-pct="${a.id}"]`).innerHTML = pct(Number(a.cost) || Number(a.value), value);
       }));
+      document.querySelectorAll('[data-qty]').forEach(q => q.addEventListener('input', () => document.querySelector(`[data-price="${q.dataset.qty}"]`).dispatchEvent(new Event('input'))));
       document.querySelectorAll('[data-cl-edit]').forEach(el => el.addEventListener('click', () => openModal({ type: 'edit-asset', assetId: el.dataset.clEdit })));
       document.getElementById('cl-add').addEventListener('click', () => openModal({ type: 'new-asset', kind }));
       document.getElementById('form-prices').addEventListener('submit', e => {
         e.preventDefault();
         inputs.forEach(i => {
-          if (i.value === i.dataset.start) return;
-          const { a, value } = newValue(i);
+          const q = qtyInput(i.dataset.price);
+          if (i.value === i.dataset.start && (!q || q.value === q.dataset.start)) return;
+          const { a, qty, value } = newValue(i);
+          if (q) a.qty = qty;
           a.cost = Number(a.cost) || Number(a.value);
           a.prevValue = Number(a.value); a.value = value; a.priceAt = todayISO();
         });
@@ -1201,8 +1226,6 @@
             </button>
           </section>
 
-          ${renderBudgetIndicator(s)}
-          ${renderCalendar()}
           <!-- 3. Five Quick-Access Icon Strip -->
           <section class="soft-card px-2 py-3.5 sm:px-5">
             <div class="grid grid-cols-5 gap-1">
@@ -1315,6 +1338,8 @@
             </div>
           </section>
 
+          ${renderBudgetIndicator(s)}
+          ${renderCalendar()}
           <!-- 6. "Pantau cepat buatmu" (Target Rencana + Tagihan) -->
           <div class="pt-1">
             <h2 class="section-divider mb-3.5">
@@ -1867,7 +1892,7 @@
             <input id="as-name" required value="${a ? escapeHtml(a.name) : ''}" placeholder="Misal: Emas Pegadaian / NVDA / BTC" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-sm font-bold outline-none focus:border-[#8B6CE8]" />
           </div>
           <div class="grid grid-cols-2 gap-3">
-            <div>
+            <div id="as-value-box">
               <label class="text-xs font-bold text-[#5A4E73]">Nilai Saat Ini (Rp)</label>
               <input id="as-value" type="number" min="0" value="${a ? a.value : ''}" required placeholder="Total nilai sekarang" class="mt-1 w-full rounded-xl border-2 border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-sm font-extrabold tabular-nums outline-none focus:border-[#8B6CE8]" />
             </div>
@@ -1888,9 +1913,10 @@
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div><label class="text-xs font-bold text-[#5A4E73]">Kode aset</label><input id="as-symbol" value="${a ? escapeHtml(a.symbol || '') : ''}" placeholder="Ketik kode / nama" autocomplete="off" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-semibold" /></div>
-            <div><label class="text-xs font-bold text-[#5A4E73]">Jumlah (gram / lembar / koin)</label><input id="as-qty" type="number" min="0" step="any" value="${a?.qty || ''}" placeholder="1 lot = 100 lembar" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-semibold" /></div>
+            <div><label class="text-xs font-bold text-[#5A4E73]">Jumlah (valas / gram / lembar / koin)</label><input id="as-qty" type="number" min="0" step="any" value="${a?.qty || ''}" placeholder="Misal 100 (USD) / 5 (gram)" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-semibold" /></div>
           </div>
           <div id="as-suggest" class="flex flex-wrap gap-1.5"></div>
+          <div id="as-rate-box" hidden class="rounded-xl bg-[#E3F4F4] p-3"><label class="text-xs font-bold">Kurs: Rp per 1 unit mata uang<input id="as-rate" type="number" min="0" step="any" value="${a?.kind === 'forex' && a.qty > 0 ? Math.round(a.value / a.qty * 100) / 100 : ''}" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label><p id="as-converted" class="mt-1 text-xs font-extrabold"></p></div>
           <div class="flex gap-2 pt-1">
             ${a ? `<button type="button" id="btn-del-asset" class="rounded-full bg-[#FDECF1] px-4 py-3 text-xs font-extrabold text-[#E5486D] cursor-pointer">Hapus</button>` : ''}
             <button type="submit" class="flex-1 rounded-full bg-[#8B6CE8] py-3 text-sm font-extrabold text-white shadow-md hover:bg-[#6A48CC] cursor-pointer">${a ? 'Simpan Perubahan' : 'Tambahkan Aset'}</button>
@@ -2105,13 +2131,13 @@
         const paid = (b.paidMonths || []).includes(state.activeMonth);
         const env = state.envelopes.find(e => e.id === b.envelopeId);
         return `
-          <div class="flex items-center justify-between gap-3 rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-3">
+          <div class="rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-3"><div class="flex items-center justify-between gap-3">
             <div class="min-w-0">
               <p class="truncate text-sm font-extrabold text-[#1F1B2E]">${escapeHtml(b.name)}</p>
               <p class="text-xs text-[#6C6480] tabular-nums">Tgl ${b.dueDay} · ${formatRp(b.amount)}${env ? ' · ' + escapeHtml(env.name) : ''}</p>
             </div>
             ${paid ? `<span class="shrink-0 rounded-full bg-[#E6F7F1] px-3 py-1.5 text-xs font-extrabold text-[#0E8F67]">✓ Lunas</span>` : `<button type="button" data-pay-bill="${b.id}" class="shrink-0 rounded-full bg-[#8B6CE8] px-3.5 py-1.5 text-xs font-extrabold text-white cursor-pointer">Bayar</button>`}
-          </div>`;
+          </div><div class="mt-2 flex justify-end gap-4 text-xs font-extrabold"><button type="button" data-edit-bill="${b.id}" class="text-[#6A48CC]">Edit</button><button type="button" data-del-bill="${b.id}" class="text-[#E5486D]">Hapus</button></div></div>`;
       }).join('');
       return `
         ${modalHeader('Tagihan Rutin', 'Status untuk ' + getMonthLabel(state.activeMonth))}
@@ -2129,7 +2155,7 @@
 
     function modalDebts() {
       const items = state.debts.map(d => `
-        <div class="flex items-center justify-between gap-3 rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-3">
+        <div class="rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-3"><div class="flex items-center justify-between gap-3">
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
               <span class="rounded-full px-2 py-0.5 text-[12px] font-bold ${d.kind === 'receivable' ? 'bg-[#E6F7F1] text-[#0E8F67]' : 'bg-[#FEF5E6] text-[#B45309]'}">${d.kind === 'receivable' ? 'Piutang' : 'Utang'}</span>
@@ -2138,7 +2164,7 @@
             <p class="mt-0.5 text-xs text-[#6C6480] tabular-nums">${formatRp(d.amount)} · Tempo ${formatDateID(d.dueDate)}</p>
           </div>
           <button type="button" data-toggle-debt="${d.id}" class="shrink-0 rounded-full px-3 py-1.5 text-xs font-bold cursor-pointer ${d.settled ? 'bg-[#EAE4F5] text-[#5A4E73]' : 'bg-[#8B6CE8] text-white'}">${d.settled ? 'Batal' : 'Lunas'}</button>
-        </div>`).join('');
+        </div><div class="mt-2 flex justify-end gap-4 text-xs font-extrabold"><button type="button" data-edit-debt="${d.id}" class="text-[#6A48CC]">Edit</button><button type="button" data-del-debt="${d.id}" class="text-[#E5486D]">Hapus</button></div></div>`).join('');
       return `
         ${modalHeader('Utang & Piutang', 'Utang aktif otomatis dikurangi dari Kekayaan Bersih')}
         <div class="space-y-2.5 mb-4">${items || '<p class="text-xs text-[#6C6480] text-center py-4">Tidak ada catatan utang/piutang.</p>'}</div>
@@ -2294,8 +2320,7 @@
       document.getElementById('btn-logout')?.addEventListener('click', logout);
       document.getElementById('btn-export-csv')?.addEventListener('click', exportCSV);
       document.getElementById('btn-backup-json')?.addEventListener('click', exportJSON);
-      document.getElementById('btn-reset-demo')?.addEventListener('click', () => {
-        if (!window.confirm('Hapus semua data dan mulai ulang?')) return; state = user ? emptyState() : getDefaultState(); saveState(); ui.view = 'home'; showToast('Data diatur ulang'); render();
+      document.getElementById('btn-reset-demo')?.addEventListener('click', (ev) => { const r = ev.currentTarget; if (!r.dataset.sure) { r.dataset.sure = '1'; r.textContent = 'Ketuk lagi untuk reset'; return; } state = user ? emptyState() : getDefaultState(); saveState(); ui.view = 'home'; showToast('Data diatur ulang'); render();
       });
     }
 
@@ -2319,7 +2344,7 @@
           cost: costRaw !== '' ? Number(costRaw) : val,
           unit: document.getElementById('as-unit').value.trim(),
           note: document.getElementById('as-note').value.trim(),
-          symbol: document.getElementById('as-symbol').value.trim(),
+          symbol: document.getElementById('as-symbol').value.trim().toUpperCase(),
           qty: Number(document.getElementById('as-qty').value) || 0,
         };
         if (id) {
@@ -2342,6 +2367,10 @@
         state.assets = state.assets.filter(x => x.id !== id);
         saveState(); closeModal(); showToast('Aset dihapus', 'info'); render();
       });
+
+      ['as-kind', 'as-symbol', 'as-qty', 'as-rate'].forEach(id => document.getElementById(id)?.addEventListener(id === 'as-kind' ? 'change' : 'input', (e) => { if (id === 'as-rate') e.target.dataset.typed = '1'; if (id === 'as-kind' || id === 'as-symbol') showSuggest(); syncForexForm(); }));
+      showSuggest(); syncForexForm();
+      if (ui.modal?.type === 'class') bindClass(ui.modal.kind);
 
       // Transfer Budget
       document.querySelectorAll('[data-bt-amt]').forEach(btn => btn.addEventListener('click', () => {
@@ -2487,6 +2516,27 @@
         saveState(); ui.view = 'budget'; ui.budgetSubTab = 'target'; closeModal(); showToast('Target rencana dibuat!'); render();
       });
 
+      // Edit & hapus tagihan/utang (ketuk Hapus dua kali)
+      const editing = ui.modal?.editId;
+      ['bill', 'debt'].forEach(kind => {
+        const key = kind + 's';
+        document.querySelectorAll(`[data-edit-${kind}]`).forEach(el => el.addEventListener('click', () => openModal({ type: key, editId: el.getAttribute(`data-edit-${kind}`) })));
+        document.querySelectorAll(`[data-del-${kind}]`).forEach(el => el.addEventListener('click', () => {
+          if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Ketuk lagi untuk hapus'; return; }
+          state[key] = state[key].filter(x => x.id !== el.getAttribute(`data-del-${kind}`));
+          ui.modal.editId = null; saveState(); showToast('Dihapus', 'info'); render();
+        }));
+        const form = document.getElementById('form-add-' + kind);
+        const item = form && editing && state[key].find(x => x.id === editing);
+        if (!item) return;
+        const set = (id, v) => { document.getElementById(id).value = v; };
+        if (kind === 'bill') { set('bill-name', item.name); set('bill-amount', item.amount); set('bill-day', item.dueDay); }
+        else { set('debt-kind', item.kind); set('debt-due', item.dueDate); set('debt-person', item.person); set('debt-amount', item.amount); }
+        form.querySelector('p').textContent = 'Edit catatan';
+        form.querySelector('[type=submit]').textContent = 'Simpan Perubahan';
+        form.scrollIntoView({ block: 'nearest' });
+      });
+
       // Bills
       document.querySelectorAll('[data-pay-bill]').forEach(btn => btn.addEventListener('click', () => {
         const b = state.bills.find(x => x.id === btn.dataset.payBill);
@@ -2503,6 +2553,11 @@
       }));
       document.getElementById('form-add-bill')?.addEventListener('submit', (e) => {
         e.preventDefault();
+        const oldBill = state.bills.find(x => x.id === ui.modal?.editId);
+        if (oldBill) {
+          Object.assign(oldBill, { name: document.getElementById('bill-name').value.trim(), amount: Number(document.getElementById('bill-amount').value), dueDay: Math.min(31, Math.max(1, Number(document.getElementById('bill-day').value))) });
+          ui.modal.editId = null; saveState(); showToast('Tagihan diperbarui'); render(); return;
+        }
         state.bills.push({
           id: uid('b'), name: document.getElementById('bill-name').value.trim(),
           amount: Number(document.getElementById('bill-amount').value),
@@ -2519,6 +2574,11 @@
       }));
       document.getElementById('form-add-debt')?.addEventListener('submit', (e) => {
         e.preventDefault();
+        const oldDebt = state.debts.find(x => x.id === ui.modal?.editId);
+        if (oldDebt) {
+          Object.assign(oldDebt, { kind: document.getElementById('debt-kind').value, person: document.getElementById('debt-person').value.trim(), amount: Number(document.getElementById('debt-amount').value), dueDate: document.getElementById('debt-due').value });
+          ui.modal.editId = null; saveState(); showToast('Catatan diperbarui'); render(); return;
+        }
         state.debts.push({
           id: uid('d'), kind: document.getElementById('debt-kind').value,
           person: document.getElementById('debt-person').value.trim(),
@@ -2614,7 +2674,23 @@
       openApp();
     }
 
-    function openApp() { document.getElementById('auth').hidden = true; ui.view = 'home'; render(); }
+    let fxRates = null;
+    async function syncRates() {
+      try {
+        const r = await (await fetch('https://open.er-api.com/v6/latest/IDR')).json();
+        if (r.result !== 'success') return;
+        fxRates = {};
+        Object.entries(r.rates).forEach(([c, v]) => { if (v > 0) fxRates[c] = Math.round(100 / v) / 100; });
+        let changed = false;
+        state.assets.forEach(a => {
+          const value = a.kind === 'forex' && a.qty > 0 && fxRates[a.symbol] ? Math.round(a.qty * fxRates[a.symbol]) : null;
+          if (value !== null && value !== a.value) { a.cost = Number(a.cost) || a.value; a.prevValue = a.value; a.value = value; a.priceAt = todayISO(); changed = true; }
+        });
+        if (changed) { saveState(); render(); }
+      } catch (e) {}
+    }
+
+    function openApp() { document.getElementById('auth').hidden = true; ui.view = 'home'; render(); syncRates(); }
 
     async function logout() {
       if (user) {
