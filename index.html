@@ -727,7 +727,7 @@
     }
 
     function getUnpaidBills(ym = state.activeMonth) {
-      return state.bills.filter(b => !(b.paidMonths || []).includes(ym));
+      return state.bills.filter(b => b.once ? b.once <= ym && !b.paidMonths?.length : !(b.paidMonths || []).includes(ym));
     }
 
     function showToast(msg, tone = 'success') {
@@ -1075,6 +1075,7 @@
             <label class="block font-bold">${kind === 'forex' ? 'Kurs: Rp per 1 ' + escapeHtml(a.symbol || 'unit') : unit ? 'Harga terkini per unit (Rp)' : 'Nilai terkini (Rp)'}
               <input type="number" min="0" step="any" required data-price="${a.id}" data-start="${kind === 'forex' && !unit ? '' : now}" value="${kind === 'forex' && !unit ? '' : now}" class="mt-1 w-full rounded-xl border-2 border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label>
             <p>Nilai <b data-val="${a.id}">${formatRp(a.value)}</b> · <span data-pct="${a.id}">${pct(c, Number(a.value))}</span></p>
+            ${renderHistory(a)}
             ${a.priceAt ? `<p class="text-[#6C6480]">Sejak update sebelumnya: ${pct(a.prevValue, Number(a.value))} (${formatDateID(a.priceAt)})</p>` : ''}
           </div>`;
         }).join('') || '<p class="py-4 text-center text-xs text-[#6C6480]">Belum ada aset di sini.</p>'}
@@ -1100,6 +1101,7 @@
       }));
       document.querySelectorAll('[data-qty]').forEach(q => q.addEventListener('input', () => document.querySelector(`[data-price="${q.dataset.qty}"]`).dispatchEvent(new Event('input'))));
       document.querySelectorAll('[data-cl-edit]').forEach(el => el.addEventListener('click', () => openModal({ type: 'edit-asset', assetId: el.dataset.clEdit })));
+      addMoveButtons('[data-cl-edit]', 'data-cl-edit', 'assets');
       document.getElementById('cl-add').addEventListener('click', () => openModal({ type: 'new-asset', kind }));
       document.getElementById('form-prices').addEventListener('submit', e => {
         e.preventDefault();
@@ -1110,6 +1112,7 @@
           if (q) a.qty = qty;
           a.cost = Number(a.cost) || Number(a.value);
           a.prevValue = Number(a.value); a.value = value; a.priceAt = todayISO();
+          addHistory(a, value - a.prevValue, 'Update nilai');
         });
         saveState(); render(); showToast('Harga disimpan');
       });
@@ -1127,21 +1130,72 @@
       const now = todayISO().slice(0, 7);
       if (!state.savingsFrom) { state.savingsFrom = now; state.savingsRolled = {}; changed = true; }
       let delta = 0;
-      for (let ym = state.savingsFrom; ym < now; ym = shiftMonth(ym, 1)) {
-        const amt = Math.max(0, getEnvelopeStats('tabungan', ym).remaining);
-        delta += amt - (state.savingsRolled[ym] || 0);
-        if (state.savingsRolled[ym] !== amt) { state.savingsRolled[ym] = amt; changed = true; }
-      }
+      const added = [];
+      state.envelopes.filter(e => e.id === 'tabungan' || e.rollover).forEach(e => {
+        for (let ym = e.id === 'tabungan' ? state.savingsFrom : e.rollFrom; ym && ym < now; ym = shiftMonth(ym, 1)) {
+          const key = e.id === 'tabungan' ? ym : ym + '|' + e.id;
+          const amt = Math.max(0, getEnvelopeStats(e.id, ym).remaining);
+          const d = amt - (state.savingsRolled[key] || 0);
+          if (d) { delta += d; added.push({ date: todayISO(), delta: d, note: 'Sisa ' + e.name + ' (' + getMonthLabel(ym, true) + ')' }); }
+          if (state.savingsRolled[key] !== amt) { state.savingsRolled[key] = amt; changed = true; }
+        }
+      });
       const total = Object.values(state.savingsRolled).reduce((a, b) => a + b, 0);
       const asset = state.assets.find(a => a.id === 'tabungan_auto');
       if (asset && delta) {
         asset.value = Math.max(0, Number(asset.value) + delta);
         asset.cost = Math.max(0, Number(asset.cost) + delta);
       } else if (!asset && total > 0) {
-        state.assets.push({ id: 'tabungan_auto', kind: 'cash', name: 'Tabungan dari Budget (otomatis)', value: total, cost: total, qty: 0, symbol: '', unit: '', note: 'Terisi otomatis tiap ganti bulan' });
+        state.assets.push({ id: 'tabungan_auto', kind: 'cash', name: 'Cash dari Sisa Budget (otomatis)', value: total, cost: total, qty: 0, symbol: '', unit: '', note: 'Terisi otomatis tiap ganti bulan', history: [{ date: todayISO(), delta: total, value: total, note: 'Sisa budget' }] });
         changed = true;
       }
+      const cash = state.assets.find(a => a.id === 'tabungan_auto');
+      if (cash && added.length) {
+        let running = Number(cash.value) - delta;
+        added.forEach(h => { running += h.delta; addHistory(cash, h.delta, h.note, running); });
+      }
       if (changed) saveState();
+    }
+
+    function addHistory(asset, delta, note, value) {
+      if (!delta) return;
+      asset.history = [{ date: todayISO(), delta, value: value ?? Number(asset.value), note }, ...(asset.history || [])].slice(0, 50);
+    }
+
+    function renderHistory(a) {
+      if (!a.history?.length) return '<p class="text-[#6C6480]">Belum ada riwayat.</p>';
+      return `<details><summary class="cursor-pointer font-extrabold text-[#6A48CC]">Riwayat (${a.history.length})</summary>${a.history.map(h => `<div class="flex justify-between gap-2 border-t border-dashed border-[#EAE4F5] py-1"><span>${formatDateID(h.date)} · ${escapeHtml(h.note)}</span><span class="shrink-0 text-right font-bold ${h.delta >= 0 ? 'text-[#0E8F67]' : 'text-[#D6335C]'}">${h.delta >= 0 ? '+' : '−'}${formatRp(Math.abs(h.delta))}<br><span class="text-[#6C6480]">${formatRp(h.value)}</span></span></div>`).join('')}</details>`;
+    }
+
+    function addMoveButtons(selector, attr, key, root = document) {
+      const els = [...root.querySelectorAll(selector)];
+      const ids = els.map(el => el.getAttribute(attr));
+      els.forEach((el, i) => {
+        const box = document.createElement('span');
+        box.className = 'inline-flex shrink-0 gap-1 mr-1';
+        [[-1, '▲'], [1, '▼']].forEach(([step, icon]) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.textContent = icon; b.disabled = !ids[i + step];
+          b.setAttribute('aria-label', step < 0 ? 'Naikkan' : 'Turunkan');
+          b.className = 'h-7 w-7 rounded-full bg-[#F1ECFF] text-[10px] text-[#6A48CC] disabled:opacity-30';
+          b.addEventListener('click', ev => {
+            ev.stopPropagation();
+            const list = state[key], x = list.findIndex(v => v.id === ids[i]), y = list.findIndex(v => v.id === ids[i + step]);
+            [list[x], list[y]] = [list[y], list[x]]; saveState(); render();
+          });
+          box.appendChild(b);
+        });
+        el.before(box);
+      });
+    }
+
+    function addEnvelopeHistory() {
+      document.querySelectorAll('[data-edit-env]').forEach(el => {
+        const card = el.closest('.soft-card');
+        if (!card) return;
+        const list = state.transactions.filter(t => t.type === 'expense' && t.envelopeId === el.dataset.editEnv && t.date.startsWith(state.activeMonth)).sort((a, b) => b.date.localeCompare(a.date));
+        card.insertAdjacentHTML('beforeend', `<details class="mt-2 text-xs"><summary class="cursor-pointer font-extrabold text-[#6A48CC]">Riwayat bulan ini (${list.length})</summary>${list.map(t => `<div class="flex justify-between gap-2 border-t border-dashed border-[#EAE4F5] py-1"><span>${formatDateID(t.date)} · ${escapeHtml(t.note || 'Pengeluaran')}</span><b class="shrink-0 text-[#D6335C]">−${formatRp(t.amount)}</b></div>`).join('') || '<p class="py-1 text-[#6C6480]">Belum ada pemakaian.</p>'}</details>`);
+      });
     }
 
     function renderHome() {
@@ -2005,6 +2059,7 @@
           <input type="hidden" id="ee-id" value="${e.id}" />
           <input id="ee-name" required value="${escapeHtml(e.name)}" class="w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-sm font-bold outline-none focus:border-[#8B6CE8]" />
           <input id="ee-amount" type="number" min="0" step="50000" required value="${getEnvelopeStats(e.id).base}" class="w-full rounded-2xl border-2 border-[#EAE4F5] bg-[#FAF8FF] px-4 py-3 text-xl font-extrabold tabular-nums outline-none focus:border-[#8B6CE8]" />
+          ${!e.isSavings ? `<label class="flex items-center gap-2 text-xs font-semibold cursor-pointer"><input id="ee-rollover" type="checkbox" ${e.rollover ? 'checked' : ''} class="h-4 w-4" /> Pindahkan sisa budget ke Cash di awal bulan</label>` : ''}
           ${e.isSavings ? '<p class="text-xs text-[#6C6480]">Pos Tabungan bersifat permanen. Sisanya otomatis masuk aset Cash &amp; Tabungan saat ganti bulan.</p>' : ''}
           <div class="flex gap-2">
             ${!e.isSavings && state.envelopes.length > 2 ? `<button type="button" id="btn-del-env" class="rounded-full bg-[#FDECF1] px-4 py-3 text-xs font-extrabold text-[#E5486D] cursor-pointer">Hapus</button>` : ''}
@@ -2127,20 +2182,20 @@
     }
 
     function modalBills() {
-      const items = state.bills.map(b => {
+      const items = state.bills.filter(b => !b.once || (b.paidMonths || []).includes(state.activeMonth) || (!b.paidMonths?.length && b.once <= state.activeMonth)).map(b => {
         const paid = (b.paidMonths || []).includes(state.activeMonth);
         const env = state.envelopes.find(e => e.id === b.envelopeId);
         return `
           <div class="rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-3"><div class="flex items-center justify-between gap-3">
             <div class="min-w-0">
               <p class="truncate text-sm font-extrabold text-[#1F1B2E]">${escapeHtml(b.name)}</p>
-              <p class="text-xs text-[#6C6480] tabular-nums">Tgl ${b.dueDay} · ${formatRp(b.amount)}${env ? ' · ' + escapeHtml(env.name) : ''}</p>
+              <p class="text-xs text-[#6C6480] tabular-nums">${b.once ? 'Sekali · ' + getMonthLabel(b.once, true) + ' · ' : 'Rutin · '}Tgl ${b.dueDay} · ${formatRp(b.amount)}${env ? ' · ' + escapeHtml(env.name) : ''}</p>
             </div>
             ${paid ? `<span class="shrink-0 rounded-full bg-[#E6F7F1] px-3 py-1.5 text-xs font-extrabold text-[#0E8F67]">✓ Lunas</span>` : `<button type="button" data-pay-bill="${b.id}" class="shrink-0 rounded-full bg-[#8B6CE8] px-3.5 py-1.5 text-xs font-extrabold text-white cursor-pointer">Bayar</button>`}
-          </div><div class="mt-2 flex justify-end gap-4 text-xs font-extrabold"><button type="button" data-edit-bill="${b.id}" class="text-[#6A48CC]">Edit</button><button type="button" data-del-bill="${b.id}" class="text-[#E5486D]">Hapus</button></div></div>`;
+          </div>${paid ? '' : `<label class="mt-2 block text-xs font-bold">Bayar pakai pos<select data-bill-env="${b.id}" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-white px-3 py-2 text-xs font-bold">${state.envelopes.map(e => `<option value="${e.id}" ${b.envelopeId === e.id ? 'selected' : ''}>${escapeHtml(e.name)} · sisa ${formatRp(getEnvelopeStats(e.id, state.activeMonth).remaining)}</option>`).join('')}</select></label>`}<div class="mt-2 flex justify-end gap-4 text-xs font-extrabold"><button type="button" data-edit-bill="${b.id}" class="text-[#6A48CC]">Edit</button><button type="button" data-del-bill="${b.id}" class="text-[#E5486D]">Hapus</button></div></div>`;
       }).join('');
       return `
-        ${modalHeader('Tagihan Rutin', 'Status untuk ' + getMonthLabel(state.activeMonth))}
+        ${modalHeader('Tagihan', 'Status untuk ' + getMonthLabel(state.activeMonth))}
         <div class="space-y-2.5 mb-4">${items}</div>
         <form id="form-add-bill" class="rounded-2xl border border-dashed border-[#D8CFF0] p-3 space-y-2.5">
           <p class="text-xs font-extrabold text-[#5A4E73]">+ Tambah Tagihan Baru</p>
@@ -2149,6 +2204,7 @@
             <input id="bill-amount" type="number" min="1" required placeholder="Nominal (Rp)" class="rounded-xl border border-[#EAE4F5] px-3 py-2 text-xs font-semibold tabular-nums" />
             <input id="bill-day" type="number" min="1" max="31" required placeholder="Jatuh tempo (tgl)" class="rounded-xl border border-[#EAE4F5] px-3 py-2 text-xs font-semibold" />
           </div>
+          <label class="flex items-center gap-2 text-xs font-semibold"><input id="bill-repeat" type="checkbox" checked class="h-4 w-4" /> Rutin tiap bulan (hilangkan centang untuk sekali bayar)</label>
           <button type="submit" class="w-full rounded-full bg-[#1F1B2E] py-2 text-xs font-bold text-white cursor-pointer">Simpan Tagihan</button>
         </form>`;
     }
@@ -2265,6 +2321,9 @@
       document.querySelectorAll('[data-modal]').forEach(el => el.addEventListener('click', () => openModal({ type: el.dataset.modal })));
       document.querySelectorAll('[data-edit-tx]').forEach(el => el.addEventListener('click', () => openModal({ type: 'tx', txId: el.dataset.editTx })));
       document.querySelectorAll('[data-edit-asset]').forEach(el => el.addEventListener('click', () => openModal({ type: 'edit-asset', assetId: el.dataset.editAsset })));
+      addEnvelopeHistory();
+      addMoveButtons('[data-edit-env]', 'data-edit-env', 'envelopes');
+      addMoveButtons('[data-edit-asset]', 'data-edit-asset', 'assets');
       document.querySelectorAll('[data-edit-env]').forEach(el => el.addEventListener('click', () => openModal({ type: 'edit-env', envId: el.dataset.editEnv })));
       document.querySelectorAll('[data-transfer-env]').forEach(el => {
         el.addEventListener('click', () => {
@@ -2352,10 +2411,13 @@
           if (idx >= 0) {
             const old = state.assets[idx];
             if (old.value === obj.value) { obj.prevValue = old.prevValue; obj.priceAt = old.priceAt; }
+            obj.history = old.history;
+            addHistory(obj, obj.value - old.value, 'Diubah manual');
             state.assets[idx] = obj;
           }
           showToast('Aset diperbarui!');
         } else {
+          addHistory(obj, obj.value, 'Aset ditambahkan');
           state.assets.push(obj);
           ui.view = 'budget'; ui.budgetSubTab = 'aset';
           showToast('Aset baru ditambahkan!');
@@ -2415,6 +2477,9 @@
         e.preventDefault();
         const env = state.envelopes.find(x => x.id === document.getElementById('ee-id').value);
         if (!env) return;
+        const roll = !!document.getElementById('ee-rollover')?.checked;
+        if (roll && !env.rollover) env.rollFrom = todayISO().slice(0, 7);
+        env.rollover = roll;
         env.name = document.getElementById('ee-name').value.trim() || env.name;
         env.allocByMonth = env.allocByMonth || {};
         env.allocByMonth[state.activeMonth] = Number(document.getElementById('ee-amount').value) || 0;
@@ -2530,7 +2595,7 @@
         const item = form && editing && state[key].find(x => x.id === editing);
         if (!item) return;
         const set = (id, v) => { document.getElementById(id).value = v; };
-        if (kind === 'bill') { set('bill-name', item.name); set('bill-amount', item.amount); set('bill-day', item.dueDay); }
+        if (kind === 'bill') { set('bill-name', item.name); set('bill-amount', item.amount); set('bill-day', item.dueDay); document.getElementById('bill-repeat').checked = !item.once; }
         else { set('debt-kind', item.kind); set('debt-due', item.dueDate); set('debt-person', item.person); set('debt-amount', item.amount); }
         form.querySelector('p').textContent = 'Edit catatan';
         form.querySelector('[type=submit]').textContent = 'Simpan Perubahan';
@@ -2541,11 +2606,12 @@
       document.querySelectorAll('[data-pay-bill]').forEach(btn => btn.addEventListener('click', () => {
         const b = state.bills.find(x => x.id === btn.dataset.payBill);
         if (!b) return;
+        b.envelopeId = document.querySelector(`[data-bill-env="${b.id}"]`)?.value || b.envelopeId;
         b.paidMonths = b.paidMonths || [];
         if (!b.paidMonths.includes(state.activeMonth)) b.paidMonths.push(state.activeMonth);
         state.transactions.push({
           id: uid('tx'), type: 'expense', amount: b.amount, category: b.category || 'tagihan',
-          envelopeId: b.envelopeId || 'rumah', walletId: b.walletId || state.wallets[0].id,
+          envelopeId: document.querySelector(`[data-bill-env="${b.id}"]`)?.value || b.envelopeId || state.envelopes[0].id, walletId: b.walletId || state.wallets[0].id,
           date: state.activeMonth + '-' + String(Math.min(28, b.dueDay)).padStart(2, '0'),
           note: b.name + ' (' + getMonthLabel(state.activeMonth, true) + ')',
         });
@@ -2556,9 +2622,11 @@
         const oldBill = state.bills.find(x => x.id === ui.modal?.editId);
         if (oldBill) {
           Object.assign(oldBill, { name: document.getElementById('bill-name').value.trim(), amount: Number(document.getElementById('bill-amount').value), dueDay: Math.min(31, Math.max(1, Number(document.getElementById('bill-day').value))) });
+          oldBill.once = document.getElementById('bill-repeat').checked ? null : (oldBill.once || state.activeMonth);
           ui.modal.editId = null; saveState(); showToast('Tagihan diperbarui'); render(); return;
         }
         state.bills.push({
+          once: document.getElementById('bill-repeat').checked ? null : state.activeMonth,
           id: uid('b'), name: document.getElementById('bill-name').value.trim(),
           amount: Number(document.getElementById('bill-amount').value),
           dueDay: Math.min(31, Math.max(1, Number(document.getElementById('bill-day').value))),
@@ -2643,8 +2711,8 @@
 
     // ====== AKUN ======
     // Isi dua nilai ini dari Supabase: Project Settings > API
-    const SUPABASE_URL = 'https://wfdzvvneojxjteuryxgc.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_nD-jtO32Kv7VCIoMfLVMlQ_P7LRk2gk';
+    const SUPABASE_URL = 'https://kkbpfiyeginzjamcztjf.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_Md6qNJhhFArGRmLXbXjRFA_U2qVJFCd';
     const sb = SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
     let user = null, syncTimer = null, recovering = false;
 
@@ -2684,7 +2752,7 @@
         let changed = false;
         state.assets.forEach(a => {
           const value = a.kind === 'forex' && a.qty > 0 && fxRates[a.symbol] ? Math.round(a.qty * fxRates[a.symbol]) : null;
-          if (value !== null && value !== a.value) { a.cost = Number(a.cost) || a.value; a.prevValue = a.value; a.value = value; a.priceAt = todayISO(); changed = true; }
+          if (value !== null && value !== a.value) { a.cost = Number(a.cost) || a.value; a.prevValue = a.value; a.value = value; a.priceAt = todayISO(); addHistory(a, value - a.prevValue, 'Kurs harian'); changed = true; }
         });
         if (changed) { saveState(); render(); }
       } catch (e) {}
