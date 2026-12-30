@@ -631,7 +631,7 @@
       if (tx.envelopeId && state.envelopes.some(e => e.id === tx.envelopeId)) return tx.envelopeId;
       const cat = CATEGORIES[tx.category];
       if (cat && cat.defaultEnv && state.envelopes.some(e => e.id === cat.defaultEnv)) return cat.defaultEnv;
-      return state.envelopes.find(e => !e.isSavings)?.id || state.envelopes[0]?.id;
+      return envsFor().find(e => !e.isSavings)?.id || state.envelopes[0]?.id;
     }
 
     function getEnvelopeStats(envId, ym = state.activeMonth) {
@@ -693,7 +693,7 @@
       const rolled = Object.values(state.savingsRolled || {}).reduce((a, b) => a + b, 0);
       const netWorth = getTotalWallets() + totalValue - activePayable - Math.min(rolled, Math.max(0, getTotalWallets()));
       // Average monthly spending budget for emergency runway calculation
-      const avgMonthlyNeed = Math.max(1000000, state.envelopes.filter(e => !e.isSavings).reduce((s, e) => s + (Number(e.defaultAlloc) || 0), 0));
+      const avgMonthlyNeed = Math.max(1000000, envsFor().filter(e => !e.isSavings).reduce((s, e) => s + (Number(e.defaultAlloc) || 0), 0));
       const emergencyMonths = liquidValue / avgMonthlyNeed;
       return { totalValue, totalCost, liquidValue, pnl, pnlPct, byClass, activePayable, netWorth, emergencyMonths, avgMonthlyNeed };
     }
@@ -710,7 +710,7 @@
           byCategory[t.category] = (byCategory[t.category] || 0) + amt;
         }
       }
-      const envRows = state.envelopes.map(e => ({ ...e, ...getEnvelopeStats(e.id, ym) }));
+      const envRows = envsFor().map(e => ({ ...e, ...getEnvelopeStats(e.id, ym) }));
       const spendingEnvs = envRows.filter(e => !e.isSavings);
       const savingsEnv = envRows.find(e => e.isSavings);
       const spendingBudget = spendingEnvs.reduce((s, e) => s + e.effective, 0);
@@ -1018,16 +1018,23 @@
     function syncForexForm() {
       const box = document.getElementById('as-rate-box');
       if (!box) return;
-      const fx = document.getElementById('as-kind').value === 'forex';
+      const kind = document.getElementById('as-kind').value;
+      const us = kind === 'stock_us', fx = us || kind === 'forex';
+      const unit = { stock_us: 'lembar', stock_id: 'lot (1 lot = 100 lembar)', crypto: 'koin', gold: 'gram', forex: 'dalam mata uang' }[kind];
+      document.getElementById('as-qty').parentElement.querySelector('label').textContent = unit ? 'Jumlah ' + unit : 'Jumlah';
+      document.getElementById('as-qty').placeholder = '';
       box.hidden = !fx;
+      document.getElementById('as-usd-wrap').hidden = !us;
+      document.getElementById('as-usd').required = us;
       document.getElementById('as-value-box').hidden = fx;
       document.getElementById('as-value').required = !fx;
       ['as-rate', 'as-qty', 'as-symbol'].forEach(id => { document.getElementById(id).required = fx; });
       if (!fx) return;
       const rate = document.getElementById('as-rate');
-      const live = typeof fxRates === 'object' && fxRates?.[document.getElementById('as-symbol').value.trim().toUpperCase()];
+      const live = (typeof fxRates === 'object' && fxRates?.[us ? 'USD' : document.getElementById('as-symbol').value.trim().toUpperCase()]);
       if (live && !rate.dataset.typed) rate.value = live;
-      const total = Math.round((Number(document.getElementById('as-qty').value) || 0) * (Number(rate.value) || 0));
+      const amount = Number(document.getElementById(us ? 'as-usd' : 'as-qty').value) || 0;
+      const total = Math.round(amount * (Number(rate.value) || 0));
       document.getElementById('as-value').value = total;
       document.getElementById('as-converted').textContent = 'Setara ' + formatRp(total, { masked: false });
     }
@@ -1057,66 +1064,45 @@
       return `<span class="font-extrabold ${p >= 0 ? 'text-[#0E8F67]' : 'text-[#D6335C]'}">${p >= 0 ? '▲ +' : '▼ '}${p.toFixed(2).replace('.', ',')}%</span>`;
     }
 
+    const UNIT = { stock_us: 'lembar', stock_id: 'lot', crypto: 'koin', gold: 'gram' };
+    const nf = n => Number(n).toLocaleString('id-ID', { maximumFractionDigits: 8 });
+
     function modalClass(kind) {
       const meta = ASSET_CLASSES[kind];
       const list = state.assets.filter(a => a.kind === kind);
-      const total = list.reduce((t, a) => t + Number(a.value), 0);
-      const cost = list.reduce((t, a) => t + (Number(a.cost) || Number(a.value)), 0);
-      return `${modalHeader(meta.label, 'Total ' + formatRp(total))}
-        <p class="mb-3 text-xs">Dibanding modal: ${pct(cost, total)}</p>
-        <form id="form-prices" class="space-y-2">${list.map(a => {
-          const unit = a.qty > 0;
-          const c = Number(a.cost) || Number(a.value);
-          const now = unit ? Math.round(a.value / a.qty * 100) / 100 : a.value;
-          return `<div class="rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-3 text-xs space-y-1">
-            <div class="flex justify-between gap-2"><span class="truncate text-sm font-extrabold">${escapeHtml(a.symbol ? a.symbol + ' · ' : '')}${escapeHtml(a.name)}</span><button type="button" data-cl-edit="${a.id}" class="shrink-0 font-bold text-[#6A48CC]">Detail</button></div>
-            <p class="text-[#6C6480]">${unit ? (state.hideBalance ? '••••' : a.qty.toLocaleString('id-ID', { maximumFractionDigits: 8 })) + ' unit · ' : ''}Modal ${formatRp(c)}</p>
-            ${kind === 'forex' ? `<label class="block font-bold">Jumlah (${escapeHtml(a.symbol || 'valas')})<input type="number" min="0" step="any" required data-qty="${a.id}" data-start="${a.qty || ''}" value="${a.qty || ''}" class="mt-1 w-full rounded-xl border-2 border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label>` : ''}
-            <label class="block font-bold">${kind === 'forex' ? 'Kurs: Rp per 1 ' + escapeHtml(a.symbol || 'unit') : unit ? 'Harga terkini per unit (Rp)' : 'Nilai terkini (Rp)'}
-              <input type="number" min="0" step="any" required data-price="${a.id}" data-start="${kind === 'forex' && !unit ? '' : now}" value="${kind === 'forex' && !unit ? '' : now}" class="mt-1 w-full rounded-xl border-2 border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label>
-            <p>Nilai <b data-val="${a.id}">${formatRp(a.value)}</b> · <span data-pct="${a.id}">${pct(c, Number(a.value))}</span></p>
-            ${renderHistory(a)}
-            ${a.priceAt ? `<p class="text-[#6C6480]">Sejak update sebelumnya: ${pct(a.prevValue, Number(a.value))} (${formatDateID(a.priceAt)})</p>` : ''}
-          </div>`;
-        }).join('') || '<p class="py-4 text-center text-xs text-[#6C6480]">Belum ada aset di sini.</p>'}
-          ${kind === 'forex' ? '<p class="text-center text-xs text-[#6C6480]">Kurs otomatis harian dari <a class="underline" target="_blank" rel="noopener" href="https://www.exchangerate-api.com">Exchange Rate API</a></p>' : ''}
-          <div class="flex gap-2 pt-1"><button type="button" id="cl-add" class="flex-1 rounded-full bg-[#F1ECFF] py-3 text-xs font-extrabold text-[#6A48CC]">+ Tambah aset</button>
-          ${list.length ? '<button type="submit" class="flex-1 rounded-full bg-[#8B6CE8] py-3 text-xs font-extrabold text-white">Simpan harga</button>' : ''}</div>
-        </form>`;
+      const rows = list.map(a => {
+        const unit = kind === 'forex' ? (a.symbol || '') : UNIT[kind];
+        const qty = unit && a.qty > 0 ? (state.hideBalance ? '••••' : nf(a.qty)) + ' ' + unit : (unit ? 'jumlah belum diisi' : '');
+        const usd = kind === 'stock_us' && a.usd > 0 ? (state.hideBalance ? '$••' : '$' + nf(a.usd)) : '';
+        return `<div class="rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-3 text-xs">
+          <div class="flex items-center"><button type="button" data-cl-edit="${a.id}" class="flex min-w-0 flex-1 items-center justify-between gap-2 text-left">
+            <span class="min-w-0"><b class="block truncate text-sm">${escapeHtml(a.symbol || a.name)}</b><span class="text-[#6C6480]">${escapeHtml(qty || a.name)}</span></span>
+            <span class="shrink-0 text-right">${usd ? `<b class="block">${usd}</b>` : ''}<b class="block text-sm">${formatRp(a.value)}</b>${pct(Number(a.cost) || Number(a.value), Number(a.value))} ›</span>
+          </button></div>
+          ${kind === 'cash' ? renderAssetHistory(a) : ''}
+        </div>`;
+      }).join('');
+      return `${modalHeader(meta.label, 'Total ' + formatRp(list.reduce((t, a) => t + Number(a.value), 0)))}
+        ${kind === 'stock_us' ? `<label class="mb-2 block text-xs font-bold">Kurs: Rp per 1 USD<input id="cl-usd" type="number" min="0" step="any" value="${state.usdRate || ''}" placeholder="Isi kurs" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label>` : ''}
+        <div class="space-y-2">${rows || '<p class="py-4 text-center text-xs text-[#6C6480]">Belum ada aset di sini.</p>'}</div>
+        <button type="button" id="cl-add" class="mt-3 w-full rounded-full bg-[#8B6CE8] py-3 text-xs font-extrabold text-white">+ Tambah aset</button>`;
+    }
+
+    function applyUsdRate(rate) {
+      state.usdRate = rate;
+      state.assets.forEach(a => { if (a.kind === 'stock_us' && a.usd > 0) a.value = Math.round(a.usd * rate); });
     }
 
     function bindClass(kind) {
-      const qtyInput = id => document.querySelector(`[data-qty="${id}"]`);
-      const newValue = i => {
-        const a = state.assets.find(x => x.id === i.dataset.price);
-        const q = qtyInput(a.id);
-        const qty = q ? Number(q.value) || 0 : (a.qty > 0 ? a.qty : 1);
-        return { a, qty, value: Math.round((Number(i.value) || 0) * qty) };
-      };
-      const inputs = document.querySelectorAll('[data-price]');
-      inputs.forEach(i => i.addEventListener('input', () => {
-        const { a, value } = newValue(i);
-        document.querySelector(`[data-val="${a.id}"]`).textContent = formatRp(value);
-        document.querySelector(`[data-pct="${a.id}"]`).innerHTML = pct(Number(a.cost) || Number(a.value), value);
-      }));
-      document.querySelectorAll('[data-qty]').forEach(q => q.addEventListener('input', () => document.querySelector(`[data-price="${q.dataset.qty}"]`).dispatchEvent(new Event('input'))));
-      document.querySelectorAll('[data-cl-edit]').forEach(el => el.addEventListener('click', () => openModal({ type: 'edit-asset', assetId: el.dataset.clEdit })));
       addMoveButtons('[data-cl-edit]', 'data-cl-edit', 'assets');
+      document.querySelectorAll('[data-cl-edit]').forEach(el => el.addEventListener('click', () => openModal({ type: 'edit-asset', assetId: el.dataset.clEdit })));
       document.getElementById('cl-add').addEventListener('click', () => openModal({ type: 'new-asset', kind }));
-      document.getElementById('form-prices').addEventListener('submit', e => {
-        e.preventDefault();
-        inputs.forEach(i => {
-          const q = qtyInput(i.dataset.price);
-          if (i.value === i.dataset.start && (!q || q.value === q.dataset.start)) return;
-          const { a, qty, value } = newValue(i);
-          if (q) a.qty = qty;
-          a.cost = Number(a.cost) || Number(a.value);
-          a.prevValue = Number(a.value); a.value = value; a.priceAt = todayISO();
-          addHistory(a, value - a.prevValue, 'Update nilai');
-        });
-        saveState(); render(); showToast('Harga disimpan');
+      document.getElementById('cl-usd')?.addEventListener('change', e => {
+        const rate = Number(e.target.value) || 0;
+        if (rate > 0) { applyUsdRate(rate); saveState(); render(); }
       });
     }
+
 
     // Pos Tabungan permanen; sisanya otomatis masuk aset Cash & Tabungan saat ganti bulan
     function syncSavings() {
@@ -1127,33 +1113,27 @@
         state.envelopes.unshift(env); changed = true;
       }
       state.envelopes.forEach(e => { const is = e.id === 'tabungan'; if (e.isSavings !== is) { e.isSavings = is; changed = true; } });
+      state.assets.forEach(a => { if (a.kind === 'stock_id' && a.qty > 0 && !a.lotUnit) { a.qty /= 100; a.lotUnit = true; changed = true; } });
       const now = todayISO().slice(0, 7);
       if (!state.savingsFrom) { state.savingsFrom = now; state.savingsRolled = {}; changed = true; }
-      let delta = 0;
-      const added = [];
       state.envelopes.filter(e => e.id === 'tabungan' || e.rollover).forEach(e => {
         for (let ym = e.id === 'tabungan' ? state.savingsFrom : e.rollFrom; ym && ym < now; ym = shiftMonth(ym, 1)) {
+          if (e.month && e.month !== ym) continue;
           const key = e.id === 'tabungan' ? ym : ym + '|' + e.id;
           const amt = Math.max(0, getEnvelopeStats(e.id, ym).remaining);
           const d = amt - (state.savingsRolled[key] || 0);
-          if (d) { delta += d; added.push({ date: todayISO(), delta: d, note: 'Sisa ' + e.name + ' (' + getMonthLabel(ym, true) + ')' }); }
           if (state.savingsRolled[key] !== amt) { state.savingsRolled[key] = amt; changed = true; }
+          if (!d) continue;
+          let cash = state.assets.find(a => a.id === e.cashTarget && a.kind === 'cash') || state.assets.find(a => a.id === 'tabungan_auto');
+          if (!cash) {
+            cash = { id: 'tabungan_auto', kind: 'cash', name: 'Cash dari Sisa Budget (otomatis)', value: 0, cost: 0, qty: 0, symbol: '', unit: '', note: 'Terisi otomatis tiap ganti bulan' };
+            state.assets.push(cash);
+          }
+          cash.cost = Math.max(0, (Number(cash.cost) || Number(cash.value)) + d);
+          cash.value = Math.max(0, Number(cash.value) + d);
+          addHistory(cash, d, 'Sisa ' + e.name + ' (' + getMonthLabel(ym, true) + ')');
         }
       });
-      const total = Object.values(state.savingsRolled).reduce((a, b) => a + b, 0);
-      const asset = state.assets.find(a => a.id === 'tabungan_auto');
-      if (asset && delta) {
-        asset.value = Math.max(0, Number(asset.value) + delta);
-        asset.cost = Math.max(0, Number(asset.cost) + delta);
-      } else if (!asset && total > 0) {
-        state.assets.push({ id: 'tabungan_auto', kind: 'cash', name: 'Cash dari Sisa Budget (otomatis)', value: total, cost: total, qty: 0, symbol: '', unit: '', note: 'Terisi otomatis tiap ganti bulan', history: [{ date: todayISO(), delta: total, value: total, note: 'Sisa budget' }] });
-        changed = true;
-      }
-      const cash = state.assets.find(a => a.id === 'tabungan_auto');
-      if (cash && added.length) {
-        let running = Number(cash.value) - delta;
-        added.forEach(h => { running += h.delta; addHistory(cash, h.delta, h.note, running); });
-      }
       if (changed) saveState();
     }
 
@@ -1162,7 +1142,7 @@
       asset.history = [{ date: todayISO(), delta, value: value ?? Number(asset.value), note }, ...(asset.history || [])].slice(0, 50);
     }
 
-    function renderHistory(a) {
+    function renderAssetHistory(a) {
       if (!a.history?.length) return '<p class="text-[#6C6480]">Belum ada riwayat.</p>';
       return `<details><summary class="cursor-pointer font-extrabold text-[#6A48CC]">Riwayat (${a.history.length})</summary>${a.history.map(h => `<div class="flex justify-between gap-2 border-t border-dashed border-[#EAE4F5] py-1"><span>${formatDateID(h.date)} · ${escapeHtml(h.note)}</span><span class="shrink-0 text-right font-bold ${h.delta >= 0 ? 'text-[#0E8F67]' : 'text-[#D6335C]'}">${h.delta >= 0 ? '+' : '−'}${formatRp(Math.abs(h.delta))}<br><span class="text-[#6C6480]">${formatRp(h.value)}</span></span></div>`).join('')}</details>`;
     }
@@ -1196,6 +1176,10 @@
         const list = state.transactions.filter(t => t.type === 'expense' && t.envelopeId === el.dataset.editEnv && t.date.startsWith(state.activeMonth)).sort((a, b) => b.date.localeCompare(a.date));
         card.insertAdjacentHTML('beforeend', `<details class="mt-2 text-xs"><summary class="cursor-pointer font-extrabold text-[#6A48CC]">Riwayat bulan ini (${list.length})</summary>${list.map(t => `<div class="flex justify-between gap-2 border-t border-dashed border-[#EAE4F5] py-1"><span>${formatDateID(t.date)} · ${escapeHtml(t.note || 'Pengeluaran')}</span><b class="shrink-0 text-[#D6335C]">−${formatRp(t.amount)}</b></div>`).join('') || '<p class="py-1 text-[#6C6480]">Belum ada pemakaian.</p>'}</details>`);
       });
+    }
+
+    function envsFor(ym = state.activeMonth) {
+      return state.envelopes.filter(e => !e.month || e.month === ym);
     }
 
     function renderHome() {
@@ -1970,7 +1954,7 @@
             <div><label class="text-xs font-bold text-[#5A4E73]">Jumlah (valas / gram / lembar / koin)</label><input id="as-qty" type="number" min="0" step="any" value="${a?.qty || ''}" placeholder="Misal 100 (USD) / 5 (gram)" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-semibold" /></div>
           </div>
           <div id="as-suggest" class="flex flex-wrap gap-1.5"></div>
-          <div id="as-rate-box" hidden class="rounded-xl bg-[#E3F4F4] p-3"><label class="text-xs font-bold">Kurs: Rp per 1 unit mata uang<input id="as-rate" type="number" min="0" step="any" value="${a?.kind === 'forex' && a.qty > 0 ? Math.round(a.value / a.qty * 100) / 100 : ''}" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label><p id="as-converted" class="mt-1 text-xs font-extrabold"></p></div>
+          <div id="as-rate-box" hidden class="rounded-xl bg-[#E3F4F4] p-3"><label id="as-usd-wrap" class="mb-2 block text-xs font-bold">Nilai saat ini (USD)<input id="as-usd" type="number" min="0" step="any" value="${a?.usd || (a?.kind === 'stock_us' && state.usdRate ? Math.round(a.value / state.usdRate * 100) / 100 : '')}" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label><label class="text-xs font-bold">Kurs: Rp per 1 unit mata uang<input id="as-rate" type="number" min="0" step="any" value="${a?.kind === 'forex' && a.qty > 0 ? Math.round(a.value / a.qty * 100) / 100 : a?.kind === 'stock_us' ? state.usdRate || '' : ''}" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-white px-3 py-2 text-sm font-extrabold" /></label><p id="as-converted" class="mt-1 text-xs font-extrabold"></p></div>
           <div class="flex gap-2 pt-1">
             ${a ? `<button type="button" id="btn-del-asset" class="rounded-full bg-[#FDECF1] px-4 py-3 text-xs font-extrabold text-[#E5486D] cursor-pointer">Hapus</button>` : ''}
             <button type="submit" class="flex-1 rounded-full bg-[#8B6CE8] py-3 text-sm font-extrabold text-white shadow-md hover:bg-[#6A48CC] cursor-pointer">${a ? 'Simpan Perubahan' : 'Tambahkan Aset'}</button>
@@ -1980,7 +1964,7 @@
 
     function modalBudgetTransfer(m) {
       const savingsEnv = state.envelopes.find(e => e.isSavings) || state.envelopes[0];
-      const defaultTo = m.toId || state.envelopes.find(e => !e.isSavings)?.id || state.envelopes[0]?.id;
+      const defaultTo = m.toId || envsFor().find(e => !e.isSavings)?.id || state.envelopes[0]?.id;
       const defaultFrom = m.fromId || (savingsEnv.id !== defaultTo ? savingsEnv.id : state.envelopes.find(e => e.id !== defaultTo)?.id);
       return `
         ${modalHeader('Transfer Budget Antar Pos', 'Pindahkan dana misal dari Tabungan ke Belanja Bulanan')}
@@ -1989,7 +1973,7 @@
             <div>
               <label class="text-xs font-bold text-[#5A4E73]">Ambil dari Pos</label>
               <select id="bt-from" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-bold">
-                ${state.envelopes.map(e => {
+                ${envsFor().map(e => {
                   const st = getEnvelopeStats(e.id);
                   return `<option value="${e.id}" ${e.id === defaultFrom ? 'selected' : ''}>${e.icon} ${escapeHtml(e.name)} (${formatRp(e.isSavings ? st.effective : st.remaining, { masked: false, short: true })})</option>`;
                 }).join('')}
@@ -1998,7 +1982,7 @@
             <div>
               <label class="text-xs font-bold text-[#5A4E73]">Pindah ke Pos</label>
               <select id="bt-to" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-bold">
-                ${state.envelopes.map(e => {
+                ${envsFor().map(e => {
                   const st = getEnvelopeStats(e.id);
                   return `<option value="${e.id}" ${e.id === defaultTo ? 'selected' : ''}>${e.icon} ${escapeHtml(e.name)} (${formatRp(e.isSavings ? st.effective : st.remaining, { masked: false, short: true })})</option>`;
                 }).join('')}
@@ -2033,7 +2017,7 @@
             <span class="font-extrabold text-[#6A48CC] tabular-nums">${formatRp(s.income, { masked: false })}</span>
           </div>
           <div class="space-y-2.5">
-            ${state.envelopes.map(e => `
+            ${envsFor().map(e => `
               <div class="flex items-center justify-between gap-3 rounded-2xl border border-[#EAE4F5] px-3 py-2.5">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg" style="background:${e.color}20">${e.icon}</span>
@@ -2060,6 +2044,8 @@
           <input id="ee-name" required value="${escapeHtml(e.name)}" class="w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-sm font-bold outline-none focus:border-[#8B6CE8]" />
           <input id="ee-amount" type="number" min="0" step="50000" required value="${getEnvelopeStats(e.id).base}" class="w-full rounded-2xl border-2 border-[#EAE4F5] bg-[#FAF8FF] px-4 py-3 text-xl font-extrabold tabular-nums outline-none focus:border-[#8B6CE8]" />
           ${!e.isSavings ? `<label class="flex items-center gap-2 text-xs font-semibold cursor-pointer"><input id="ee-rollover" type="checkbox" ${e.rollover ? 'checked' : ''} class="h-4 w-4" /> Pindahkan sisa budget ke Cash di awal bulan</label>` : ''}
+          ${!e.isSavings ? `<label class="flex items-center gap-2 text-xs font-semibold"><input id="ee-monthonly" type="checkbox" ${e.month ? 'checked' : ''} class="h-4 w-4" /> Hanya ada di ${getMonthLabel(e.month || state.activeMonth, true)}</label>` : ''}
+          <label class="block text-xs font-bold">Sisa dana dipindah ke<select id="ee-cash" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-bold"><option value="tabungan_auto">Cash dari Sisa Budget (otomatis)</option>${state.assets.filter(a => a.kind === 'cash' && a.id !== 'tabungan_auto').map(a => `<option value="${a.id}" ${e.cashTarget === a.id ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}</select></label>
           ${e.isSavings ? '<p class="text-xs text-[#6C6480]">Pos Tabungan bersifat permanen. Sisanya otomatis masuk aset Cash &amp; Tabungan saat ganti bulan.</p>' : ''}
           <div class="flex gap-2">
             ${!e.isSavings && state.envelopes.length > 2 ? `<button type="button" id="btn-del-env" class="rounded-full bg-[#FDECF1] px-4 py-3 text-xs font-extrabold text-[#E5486D] cursor-pointer">Hapus</button>` : ''}
@@ -2076,7 +2062,7 @@
           <div class="grid grid-cols-2 gap-3">
             <input id="ne-amount" type="number" min="0" step="50000" required placeholder="Alokasi (Rp)" class="rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-bold tabular-nums outline-none focus:border-[#8B6CE8]" />
             <select id="ne-icon" class="rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-bold">
-              <option value="📦">📦 Lainnya</option><option value="💖">💖 Orang Tua</option><option value="🎓">🎓 Pendidikan</option><option value="💊">💊 Kesehatan</option><option value="🚗">🚗 Kendaraan</option>
+              <option value="📦">📦 Lainnya</option><option value="🍜">🍜 Jajan</option><option value="🐷">🐷 Tabungan</option><option value="💖">💖 Orang Tua</option><option value="🎓">🎓 Pendidikan</option><option value="💊">💊 Kesehatan</option><option value="🚗">🚗 Kendaraan</option>
             </select>
           </div>
           <button type="submit" class="w-full rounded-full bg-[#8B6CE8] py-3 text-sm font-extrabold text-white cursor-pointer">Buat Pos Budget</button>
@@ -2089,7 +2075,7 @@
       const selectedCat = m.cat || (existing ? existing.category : (mode === 'income' ? 'gaji' : mode === 'transfer' ? 'transfer' : 'belanja'));
       const today = todayISO();
       const cats = Object.values(CATEGORIES).filter(c => mode === 'transfer' ? false : c.type === mode);
-      const defaultEnvId = existing ? getEnvelopeIdForTx(existing) : (CATEGORIES[selectedCat]?.defaultEnv || state.envelopes.find(e => !e.isSavings)?.id);
+      const defaultEnvId = existing ? getEnvelopeIdForTx(existing) : (CATEGORIES[selectedCat]?.defaultEnv || envsFor().find(e => !e.isSavings)?.id);
 
       return `
         ${modalHeader(existing ? 'Edit Transaksi' : 'Catat Transaksi', 'Otomatis memperbarui saldo & pos budget')}
@@ -2117,7 +2103,7 @@
           </div>` : ''}
           ${mode === 'expense' ? `
           <select id="tx-envelope" class="w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-bold">
-            ${state.envelopes.map(e => {
+            ${envsFor().map(e => {
               const st = getEnvelopeStats(e.id);
               return `<option value="${e.id}" ${e.id === defaultEnvId ? 'selected' : ''}>Pos: ${e.icon} ${escapeHtml(e.name)} (sisa ${formatRp(e.isSavings ? st.effective : st.remaining, { masked: false, short: true })})</option>`;
             }).join('')}
@@ -2192,7 +2178,7 @@
               <p class="text-xs text-[#6C6480] tabular-nums">${b.once ? 'Sekali · ' + getMonthLabel(b.once, true) + ' · ' : 'Rutin · '}Tgl ${b.dueDay} · ${formatRp(b.amount)}${env ? ' · ' + escapeHtml(env.name) : ''}</p>
             </div>
             ${paid ? `<span class="shrink-0 rounded-full bg-[#E6F7F1] px-3 py-1.5 text-xs font-extrabold text-[#0E8F67]">✓ Lunas</span>` : `<button type="button" data-pay-bill="${b.id}" class="shrink-0 rounded-full bg-[#8B6CE8] px-3.5 py-1.5 text-xs font-extrabold text-white cursor-pointer">Bayar</button>`}
-          </div>${paid ? '' : `<label class="mt-2 block text-xs font-bold">Bayar pakai pos<select data-bill-env="${b.id}" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-white px-3 py-2 text-xs font-bold">${state.envelopes.map(e => `<option value="${e.id}" ${b.envelopeId === e.id ? 'selected' : ''}>${escapeHtml(e.name)} · sisa ${formatRp(getEnvelopeStats(e.id, state.activeMonth).remaining)}</option>`).join('')}</select></label>`}<div class="mt-2 flex justify-end gap-4 text-xs font-extrabold"><button type="button" data-edit-bill="${b.id}" class="text-[#6A48CC]">Edit</button><button type="button" data-del-bill="${b.id}" class="text-[#E5486D]">Hapus</button></div></div>`;
+          </div>${paid ? '' : `<label class="mt-2 block text-xs font-bold">Bayar pakai pos<select data-bill-env="${b.id}" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-white px-3 py-2 text-xs font-bold">${envsFor().map(e => `<option value="${e.id}" ${b.envelopeId === e.id ? 'selected' : ''}>${escapeHtml(e.name)} · sisa ${formatRp(getEnvelopeStats(e.id, state.activeMonth).remaining)}</option>`).join('')}</select></label>`}<div class="mt-2 flex justify-end gap-4 text-xs font-extrabold"><button type="button" data-edit-bill="${b.id}" class="text-[#6A48CC]">Edit</button><button type="button" data-del-bill="${b.id}" class="text-[#E5486D]">Hapus</button></div></div>`;
       }).join('');
       return `
         ${modalHeader('Tagihan', 'Status untuk ' + getMonthLabel(state.activeMonth))}
@@ -2406,6 +2392,11 @@
           symbol: document.getElementById('as-symbol').value.trim().toUpperCase(),
           qty: Number(document.getElementById('as-qty').value) || 0,
         };
+        if (obj.kind === 'stock_id') obj.lotUnit = true;
+        if (obj.kind === 'stock_us') {
+          obj.usd = Number(document.getElementById('as-usd').value) || 0;
+          applyUsdRate(Number(document.getElementById('as-rate').value) || 0);
+        }
         if (id) {
           const idx = state.assets.findIndex(x => x.id === id);
           if (idx >= 0) {
@@ -2422,15 +2413,18 @@
           ui.view = 'budget'; ui.budgetSubTab = 'aset';
           showToast('Aset baru ditambahkan!');
         }
-        saveState(); closeModal(); render();
+        saveState(); closeModal(); render(); openModal({ type: 'class', kind: obj.kind });
       });
-      document.getElementById('btn-del-asset')?.addEventListener('click', () => {
+      document.getElementById('btn-del-asset')?.addEventListener('click', (ev) => {
+        const btn = ev.currentTarget;
+        if (!btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'Ketuk lagi untuk hapus'; return; }
+        const kind = document.getElementById('as-kind').value;
         const id = document.getElementById('as-id').value;
         state.assets = state.assets.filter(x => x.id !== id);
-        saveState(); closeModal(); showToast('Aset dihapus', 'info'); render();
+        saveState(); closeModal(); showToast('Aset dihapus', 'info'); render(); openModal({ type: 'class', kind });
       });
 
-      ['as-kind', 'as-symbol', 'as-qty', 'as-rate'].forEach(id => document.getElementById(id)?.addEventListener(id === 'as-kind' ? 'change' : 'input', (e) => { if (id === 'as-rate') e.target.dataset.typed = '1'; if (id === 'as-kind' || id === 'as-symbol') showSuggest(); syncForexForm(); }));
+      ['as-kind', 'as-symbol', 'as-qty', 'as-rate', 'as-usd'].forEach(id => document.getElementById(id)?.addEventListener(id === 'as-kind' ? 'change' : 'input', (e) => { if (id === 'as-rate') e.target.dataset.typed = '1'; if (id === 'as-kind' || id === 'as-symbol') showSuggest(); syncForexForm(); }));
       showSuggest(); syncForexForm();
       if (ui.modal?.type === 'class') bindClass(ui.modal.kind);
 
@@ -2481,6 +2475,9 @@
         if (roll && !env.rollover) env.rollFrom = todayISO().slice(0, 7);
         env.rollover = roll;
         env.name = document.getElementById('ee-name').value.trim() || env.name;
+        env.cashTarget = document.getElementById('ee-cash').value;
+        const only = document.getElementById('ee-monthonly');
+        if (only) env.month = only.checked ? (env.month || state.activeMonth) : null;
         env.allocByMonth = env.allocByMonth || {};
         env.allocByMonth[state.activeMonth] = Number(document.getElementById('ee-amount').value) || 0;
         saveState(); closeModal(); showToast('Pos budget diperbarui'); render();
@@ -2495,7 +2492,7 @@
         state.envelopes.push({
           id: uid('env'), name: document.getElementById('ne-name').value.trim(),
           icon: document.getElementById('ne-icon').value, color: '#8B6CE8', isSavings: false,
-          defaultAlloc: amt, allocByMonth: { [state.activeMonth]: amt }
+          defaultAlloc: amt, allocByMonth: { [state.activeMonth]: amt }, month: state.activeMonth
         });
         saveState(); closeModal(); ui.view = 'budget'; ui.budgetSubTab = 'pos'; showToast('Pos baru ditambahkan!'); render();
       });
@@ -2734,7 +2731,7 @@
     async function enterUser(u) {
       STORAGE_KEY = 'istriyacu_u_' + u.id;
       const { data, error } = await sb.from('app_data').select('data').eq('user_id', u.id).maybeSingle();
-      if (error) return authScreen('login', 'Data belum bisa dimuat. Cek internet lalu coba lagi.');
+      if (error) return authScreen('login', 'Data belum bisa dimuat (' + (error.code || '-') + '): ' + error.message);
       user = u;
       const dirty = localStorage.getItem(STORAGE_KEY + '_dirty');
       state = dirty ? loadState() : (data ? data.data : emptyState());
@@ -2750,6 +2747,7 @@
         fxRates = {};
         Object.entries(r.rates).forEach(([c, v]) => { if (v > 0) fxRates[c] = Math.round(100 / v) / 100; });
         let changed = false;
+        if (fxRates.USD && fxRates.USD !== state.usdRate) { applyUsdRate(fxRates.USD); changed = true; }
         state.assets.forEach(a => {
           const value = a.kind === 'forex' && a.qty > 0 && fxRates[a.symbol] ? Math.round(a.qty * fxRates[a.symbol]) : null;
           if (value !== null && value !== a.value) { a.cost = Number(a.cost) || a.value; a.prevValue = a.value; a.value = value; a.priceAt = todayISO(); addHistory(a, value - a.prevValue, 'Kurs harian'); changed = true; }
@@ -2800,7 +2798,7 @@
         say('Memproses…');
         if (mode === 'login') {
           const { data, error } = await sb.auth.signInWithPassword({ email, password });
-          if (error) return say('Gagal masuk. Cek email, password, dan verifikasi email.');
+          if (error) return say('Gagal masuk: ' + error.message);
           enterUser(data.user);
         } else if (mode === 'signup') {
           const { error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: here } });
