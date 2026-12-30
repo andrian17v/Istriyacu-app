@@ -1182,6 +1182,34 @@
       return state.envelopes.filter(e => !e.month || e.month === ym);
     }
 
+    function cashLeftover(ym) {
+      const moved = Object.entries(state.savingsRolled || {}).filter(([k]) => k.split('|')[0] === ym);
+      if (ym < todayISO().slice(0, 7)) {
+        if (!moved.length) return null;
+        return moved.map(([k, v]) => [state.envelopes.find(e => e.id === (k.split('|')[1] || 'tabungan'))?.name || 'Pos terhapus', v]);
+      }
+      return envsFor(ym).filter(e => e.id === 'tabungan' || (e.rollover && e.rollFrom <= ym)).map(e => [e.name, Math.max(0, getEnvelopeStats(e.id, ym).remaining)]);
+    }
+
+    function renderCashSummary() {
+      const ym = state.activeMonth, prevYm = shiftMonth(ym, -1);
+      const cur = cashLeftover(ym), prev = cashLeftover(prevYm);
+      const total = l => l.reduce((t, x) => t + x[1], 0);
+      const estimate = ym >= todayISO().slice(0, 7);
+      let compare = `Belum ada data ${getMonthLabel(prevYm, true)} untuk dibandingkan.`;
+      if (cur && prev) {
+        const d = total(cur) - total(prev);
+        compare = d === 0 ? `Sama dengan ${getMonthLabel(prevYm, true)}.` : `<b class="${d > 0 ? 'text-[#0E8F67]' : 'text-[#D6335C]'}">${d > 0 ? '▲ Bertambah' : '▼ Berkurang'} ${formatRp(Math.abs(d))}</b> dari ${getMonthLabel(prevYm, true)} (${formatRp(total(prev))}).`;
+      }
+      return `<section class="soft-card p-4 text-xs space-y-1">
+        <h2 class="text-sm font-extrabold">Sisa Dana ke Cash · ${getMonthLabel(ym, true)}</h2>
+        ${cur ? `<p class="text-xl font-extrabold tabular-nums">${formatRp(total(cur))}</p>` : '<p>Tidak ada dana yang dipindah bulan ini.</p>'}
+        ${estimate ? '<p class="text-[#6C6480]">Perkiraan, dipindah saat ganti bulan.</p>' : ''}
+        <p>${compare}</p>
+        ${(cur || []).map(([name, v]) => `<div class="flex justify-between gap-2 border-t border-dashed border-[#EAE4F5] pt-1"><span class="truncate">${escapeHtml(name)}</span><b class="shrink-0">${formatRp(v)}</b></div>`).join('')}
+      </section>`;
+    }
+
     function renderHome() {
       const s = getMonthSummary();
       const pf = getPortfolioStats();
@@ -1377,6 +1405,7 @@
           </section>
 
           ${renderBudgetIndicator(s)}
+          ${renderCashSummary()}
           ${renderCalendar()}
           <!-- 6. "Pantau cepat buatmu" (Target Rencana + Tagihan) -->
           <div class="pt-1">
@@ -1889,6 +1918,9 @@
         case 'wallets': content = modalWallets(); break;
         case 'tools': content = modalTools(); break;
         case 'class': content = modalClass(ui.modal.kind); break;
+        case 'svc': content = modalService(); break;
+        case 'power': content = modalPower(); break;
+        case 'trips': content = modalTrips(); break;
         case 'edit-profile': content = modalEditProfile(); break;
       }
       root.innerHTML = `
@@ -2267,10 +2299,136 @@
         </form>`;
     }
 
+    // ====== BENGKEL, LISTRIK, LIBURAN (tidak tersambung ke keuangan) ======
+    const rp = n => formatRp(Number(n) || 0, { masked: false });
+    const EXTRA = {
+      service: [['vehicle', 'Kendaraan', 'text', 1], ['date', 'Tanggal', 'date', 1], ['km', 'Kilometer', 'number'], ['work', 'Pekerjaan (oli, ban, pajak STNK)', 'text', 1], ['shop', 'Bengkel', 'text'], ['cost', 'Biaya (Rp)', 'number', 1], ['next', 'Jadwal berikutnya', 'date'], ['nextKm', 'Kilometer berikutnya', 'number']],
+      power: [['type', 'Jenis', ['Token', 'Pascabayar'], 1], ['date', 'Tanggal bayar / beli', 'date', 1], ['cost', 'Biaya (Rp)', 'number', 1], ['kwh', 'Jumlah kWh', 'number'], ['note', 'Catatan (angka meter, dll.)', 'text']],
+      trips: [['name', 'Judul liburan (misal: Liburan ke Jepang)', 'text', 1]],
+      items: [['activity', 'Keperluan (misal: Tiket pesawat)', 'text', 1], ['cost', 'Biaya (Rp)', 'number', 1], ['note', 'Catatan', 'text']],
+    };
+    const inputCls = 'mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2 text-sm';
+
+    function extraList(key) {
+      if (key === 'items') { const t = extraList('trips').find(x => x.id === ui.modal.tripId); return t ? (t.items ||= []) : []; }
+      return (state[key] ||= []);
+    }
+
+    function extraForm(key) {
+      const old = extraList(key).find(x => x.id === ui.modal.editId);
+      return `<form id="ex-form" data-key="${key}" class="mt-3 space-y-2 rounded-2xl border border-[#EAE4F5] p-3">
+        <p class="text-xs font-extrabold">${old ? 'Edit data' : '+ Tambah'}</p>
+        ${EXTRA[key].map(([k, label, type, req]) => {
+          const v = escapeHtml(String(old?.[k] ?? (type === 'date' && req ? todayISO() : '')));
+          const attr = `name="${k}" ${req ? 'required' : ''} class="${inputCls}"`;
+          return `<label class="block text-xs font-bold">${label}${Array.isArray(type) ? `<select ${attr}>${type.map(o => `<option ${old?.[k] === o ? 'selected' : ''}>${o}</option>`).join('')}</select>` : `<input type="${type}" ${type === 'number' ? 'min="0" step="any"' : ''} value="${v}" ${attr} />`}</label>`;
+        }).join('')}
+        <button type="submit" class="w-full rounded-full bg-[#8B6CE8] py-3 text-xs font-extrabold text-white">Simpan</button></form>`;
+    }
+
+    function extraRow(key, x, title, sub, right, open) {
+      return `<div class="rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-3 text-xs">
+        <div class="flex justify-between gap-2"><b class="min-w-0">${escapeHtml(title)}</b><b class="shrink-0">${right}</b></div>
+        <p class="text-[#6C6480]">${escapeHtml(sub)}</p>
+        <div class="mt-1 flex justify-end gap-4 font-extrabold">${open ? `<button type="button" data-ex-open="${x.id}" class="text-[#6A48CC]">Buka</button>` : ''}<button type="button" data-ex-edit="${x.id}" class="text-[#6A48CC]">Edit</button><button type="button" data-ex-del="${x.id}" data-key="${key}" class="text-[#E5486D]">Hapus</button></div></div>`;
+    }
+    const empty = '<p class="py-3 text-center text-xs text-[#6C6480]">Belum ada data.</p>';
+    const day = d => d ? formatDateID(d) : '';
+
+    function modalService() {
+      const list = [...extraList('service')].sort((a, b) => b.date.localeCompare(a.date));
+      return `${modalHeader('Catatan Bengkel', 'Total biaya ' + rp(list.reduce((t, x) => t + Number(x.cost), 0)))}<div class="space-y-2">${list.map(x => extraRow('service', x, x.vehicle + ' · ' + x.work,
+        [day(x.date), x.km && x.km + ' km', x.shop, x.next && 'Berikutnya ' + day(x.next) + (x.next <= todayISO() ? ' ⚠️ sudah waktunya' : ''), x.nextKm && 'di ' + x.nextKm + ' km'].filter(Boolean).join(' · '), rp(x.cost))).join('') || empty}</div>${extraForm('service')}`;
+    }
+
+    function modalPower() {
+      const all = [...extraList('power')].sort((a, b) => b.date.localeCompare(a.date));
+      const year = ui.modal.year || Number(todayISO().slice(0, 4));
+      const sum = (prefix, k) => all.filter(x => x.date.startsWith(prefix)).reduce((t, x) => t + (Number(x[k]) || 0), 0);
+      const months = Array.from({ length: 12 }, (_, i) => {
+        const mm = '-' + String(i + 1).padStart(2, '0');
+        return { label: getMonthLabel(year + mm, true).split(' ')[0], cost: sum(year + mm, 'cost'), kwh: sum(year + mm, 'kwh'), last: sum((year - 1) + mm, 'cost') };
+      });
+      const max = Math.max(1, ...months.map(m => m.cost));
+      const total = sum(String(year), 'cost');
+      const pick = String(ui.modal.month || '').startsWith(String(year)) ? ui.modal.month : '';
+      const nav = 'h-8 w-8 rounded-full bg-[#F1ECFF] font-extrabold text-[#6A48CC]';
+      return `${modalHeader('Pantau Listrik', 'Total ' + year + ': ' + rp(total))}
+        <div class="mb-3 flex items-center justify-between"><button type="button" data-ex-year="${year - 1}" class="${nav}" aria-label="Tahun sebelumnya">‹</button><b>${year}</b><button type="button" data-ex-year="${year + 1}" class="${nav}" aria-label="Tahun berikutnya">›</button></div>
+        <div class="flex h-48 items-stretch gap-1">${months.map((m, i) => {
+          const ym = year + '-' + String(i + 1).padStart(2, '0');
+          return `<button type="button" data-ex-month="${ym}" aria-label="${m.label} ${year}: ${rp(m.cost)}" class="flex min-w-0 flex-1 flex-col items-center justify-end">
+            <span class="whitespace-nowrap text-[8px] font-bold">${m.cost ? formatRp(m.cost, { short: true, masked: false }).replace('Rp', '').trim() : ''}</span>
+            <span class="w-full rounded-t-md" style="height:${m.cost / max * 80}%;background:${pick === ym ? '#6A48CC' : '#8B6CE8'}"></span>
+            <span class="mt-1 w-full border-t border-[#EAE4F5] text-[9px] text-[#6C6480]">${m.label}</span></button>`;
+        }).join('')}</div>
+        ${pick ? `<div class="mt-3 space-y-2">${all.filter(x => x.date.startsWith(pick)).map(x => extraRow('power', x, x.type + ' · ' + day(x.date), [x.kwh && x.kwh + ' kWh', x.note].filter(Boolean).join(' · '), rp(x.cost))).join('') || empty}</div>` : '<p class="mt-2 text-center text-[11px] text-[#6C6480]">Ketuk batang untuk edit atau hapus catatan bulan itu.</p>'}
+        ${extraForm('power')}`;
+    }
+
+    const tripTotal = t => (t.items || []).reduce((s, x) => s + (Number(x.cost) || 0), 0);
+
+    function modalTrips() {
+      const trips = extraList('trips');
+      const t = trips.find(x => x.id === ui.modal.tripId);
+      if (!t) return `${modalHeader('Ayo Liburan ✈️', 'Ketuk liburan untuk mengisi keperluan')}<div class="space-y-2">${trips.map(x => `<button type="button" data-ex-open="${x.id}" class="flex w-full justify-between gap-2 rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-4 text-left text-sm font-extrabold"><span>${escapeHtml(x.name)}</span><span class="shrink-0">${rp(tripTotal(x))} ›</span></button>`).join('') || empty}</div>${extraForm('trips')}`;
+      return `${modalHeader(escapeHtml(t.name), 'Total biaya ' + rp(tripTotal(t)))}
+        <div class="mb-2 flex justify-between text-xs font-extrabold"><button type="button" id="ex-back" class="text-[#6A48CC]">← Semua liburan</button><span class="flex gap-4"><button type="button" id="ex-rename" data-id="${t.id}" class="text-[#6A48CC]">Edit judul</button><button type="button" data-ex-del="${t.id}" data-key="trips" class="text-[#E5486D]">Hapus liburan</button></span></div>
+        <div class="space-y-2">${extraList('items').map(x => extraRow('items', x, x.activity, x.note || '', rp(x.cost))).join('') || empty}</div>${extraForm('items')}`;
+    }
+
+    // Form isian baru muncul setelah tombol tambah diketuk
+    function collapseForms() {
+      if (ui.modal?.editId) return;
+      const labels = { service: '+ Tambah catatan', power: '+ Tambah catatan', trips: '+ Tambah liburan', items: '+ Tambah keperluan' };
+      [['ex-form'], ['form-add-bill', '+ Tambah tagihan'], ['form-add-debt', '+ Tambah catatan']].forEach(([id, label]) => {
+        const form = document.getElementById(id);
+        if (!form) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = id + '-open';
+        btn.textContent = label || labels[form.dataset.key];
+        btn.className = 'mt-3 w-full rounded-full bg-[#8B6CE8] py-3 text-xs font-extrabold text-white';
+        form.style.display = 'none';
+        form.before(btn);
+        btn.addEventListener('click', () => { form.style.display = ''; btn.remove(); form.scrollIntoView({ block: 'nearest' }); });
+      });
+    }
+
+    function bindExtra() {
+      const form = document.getElementById('ex-form');
+      if (!form) return;
+      const key = form.dataset.key;
+      const go = patch => openModal({ ...ui.modal, editId: null, ...patch });
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        const data = Object.fromEntries(new FormData(form));
+        const list = extraList(key);
+        const old = list.find(x => x.id === ui.modal.editId);
+        if (old) Object.assign(old, data); else list.push({ id: uid('x'), ...data });
+        saveState(); showToast('Tersimpan'); go({});
+      });
+      document.querySelectorAll('[data-ex-edit]').forEach(b => b.addEventListener('click', () => { go({ editId: b.dataset.exEdit }); document.getElementById('ex-form').scrollIntoView(); }));
+      document.querySelectorAll('[data-ex-open]').forEach(b => b.addEventListener('click', () => go({ tripId: b.dataset.exOpen })));
+      document.querySelectorAll('[data-ex-year]').forEach(b => b.addEventListener('click', () => go({ year: Number(b.dataset.exYear) })));
+      document.querySelectorAll('[data-ex-month]').forEach(b => b.addEventListener('click', () => go({ month: ui.modal.month === b.dataset.exMonth ? '' : b.dataset.exMonth })));
+      document.getElementById('ex-rename')?.addEventListener('click', e => go({ tripId: null, editId: e.currentTarget.dataset.id }));
+      document.getElementById('ex-back')?.addEventListener('click', () => go({ tripId: null }));
+      document.querySelectorAll('[data-ex-del]').forEach(b => b.addEventListener('click', () => {
+        if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Ketuk lagi untuk hapus'; return; }
+        const list = extraList(b.dataset.key), i = list.findIndex(x => x.id === b.dataset.exDel);
+        if (i >= 0) list.splice(i, 1);
+        saveState(); go({});
+      }));
+    }
+
     function modalTools() {
       return `
         ${modalHeader('Menu Lainnya', 'Istriyacu — Semua lancar kalau diatur.')}
         <div class="grid grid-cols-2 gap-3">
+          <button type="button" data-modal="svc" class="soft-card p-3.5 text-left cursor-pointer"><span class="text-2xl">🔧</span><p class="mt-2 text-sm font-extrabold">Catatan Bengkel</p></button>
+          <button type="button" data-modal="power" class="soft-card p-3.5 text-left cursor-pointer"><span class="text-2xl">⚡</span><p class="mt-2 text-sm font-extrabold">Pantau Listrik</p></button>
+          <button type="button" data-modal="trips" class="soft-card p-3.5 text-left cursor-pointer"><span class="text-2xl">✈️</span><p class="mt-2 text-sm font-extrabold">Ayo Liburan</p></button>
           <button type="button" data-modal="new-asset" class="soft-card p-3.5 text-left hover:bg-[#FAF8FF] cursor-pointer"><span class="text-2xl">🪙</span><p class="mt-2 text-sm font-extrabold text-[#1F1B2E]">Tambah Aset</p><p class="text-xs text-[#6C6480]">Emas, Saham, Crypto</p></button>
           <button type="button" data-modal="analytics" class="soft-card p-3.5 text-left hover:bg-[#FAF8FF] cursor-pointer"><span class="text-2xl">📊</span><p class="mt-2 text-sm font-extrabold text-[#1F1B2E]">Analitik 6 Bln</p><p class="text-xs text-[#6C6480]">Tren & rasio tabung</p></button>
           <button type="button" data-modal="split-salary" class="soft-card p-3.5 text-left hover:bg-[#FAF8FF] cursor-pointer"><span class="text-2xl">💼</span><p class="mt-2 text-sm font-extrabold text-[#1F1B2E]">Bagi Gaji</p><p class="text-xs text-[#6C6480]">Alokasi ke tiap pos</p></button>
@@ -2427,6 +2585,8 @@
       ['as-kind', 'as-symbol', 'as-qty', 'as-rate', 'as-usd'].forEach(id => document.getElementById(id)?.addEventListener(id === 'as-kind' ? 'change' : 'input', (e) => { if (id === 'as-rate') e.target.dataset.typed = '1'; if (id === 'as-kind' || id === 'as-symbol') showSuggest(); syncForexForm(); }));
       showSuggest(); syncForexForm();
       if (ui.modal?.type === 'class') bindClass(ui.modal.kind);
+      bindExtra();
+      collapseForms();
 
       // Transfer Budget
       document.querySelectorAll('[data-bt-amt]').forEach(btn => btn.addEventListener('click', () => {
@@ -2708,8 +2868,8 @@
 
     // ====== AKUN ======
     // Isi dua nilai ini dari Supabase: Project Settings > API
-    const SUPABASE_URL = 'https://wfdzvvneojxjteuryxgc.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_nD-jtO32Kv7VCIoMfLVMlQ_P7LRk2gk';
+    const SUPABASE_URL = ''https://wfdzvvneojxjteuryxgc.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_nD-jtO32Kv7VCIoMfLVMlQ_P7LRk2g';
     const sb = SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
     let user = null, syncTimer = null, recovering = false;
 
