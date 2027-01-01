@@ -21,6 +21,7 @@
   </script>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
     :root {
       --bg: #F6F3FB;
@@ -199,6 +200,31 @@
     :root { color-scheme: light; padding-top: env(safe-area-inset-top, 0px); }
     .bottom-nav { padding-bottom: env(safe-area-inset-bottom, 0px); }
     #auth[hidden] { display: none; }
+    input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]), select, textarea { font-size: 16px !important; min-height: 44px; }
+    [data-cal-shift], #btn-prev-month, #btn-next-month, #modal-close, #btn-toggle-eye, [data-edit-env], [data-edit-asset], [aria-label="Naikkan"], [aria-label="Turunkan"], [data-hfilter], [data-htab], [data-item-del] { min-height: 44px; min-width: 44px; }
+    .text-\[8px\] { font-size: 10px !important; }
+    .text-\[9px\], .text-\[10px\] { font-size: 11px !important; }
+    .text-\[11px\] { font-size: 12px !important; }
+      /* Tombol kecil secara visual, area sentuh tetap luas */
+    [data-edit-env], [data-edit-asset], [data-cal-shift], #btn-prev-month, #btn-next-month { position: relative; min-height: 32px !important; min-width: 32px !important; height: 32px !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+    [data-cal-shift="-1"], [data-cal-shift="1"], #btn-prev-month, #btn-next-month { width: 32px !important; }
+    [data-edit-env]::after, [data-edit-asset]::after, [data-cal-shift]::after, #btn-prev-month::after, #btn-next-month::after { content: ''; position: absolute; inset: -6px -4px; }
+      /* Huruf lebih ringan dan tombol lebih ramping */
+    .font-extrabold { font-weight: 600 !important; }
+    .font-bold { font-weight: 500 !important; }
+    h1.font-extrabold, h2.font-extrabold, .text-xl.font-extrabold, .text-2xl.font-extrabold { font-weight: 700 !important; }
+    .text-2xl:not(span) { font-size: 1.3rem !important; line-height: 1.7rem !important; }
+    .text-xl { font-size: 1.1rem !important; line-height: 1.5rem !important; }
+    button.text-sm, button .text-sm { font-size: 13px !important; }
+    input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]), select, textarea { font-weight: 500 !important; min-height: 44px; }
+    #tx-amount { font-size: 20px !important; min-height: 48px; padding-top: 8px; padding-bottom: 8px; }
+    button.py-3, button.py-3\.5 { padding-top: 9px !important; padding-bottom: 9px !important; }
+    button.min-h-\[44px\] { min-height: 38px !important; }
+    #modal-close, #btn-toggle-eye { position: relative; min-height: 32px !important; min-width: 32px !important; width: 32px !important; height: 32px !important; }
+    #modal-close::after, #btn-toggle-eye::after { content: ''; position: absolute; inset: -6px; }
+    [data-htab], [data-hfilter] { min-height: 38px !important; }
+    [data-pick-cat] { padding: 6px 2px !important; }
+    #btn-open-add { height: 48px !important; min-width: 66px !important; }
   </style>
 </head>
 <body class="min-h-screen bg-[#F6F3FB] text-[#1F1B2E]">
@@ -598,14 +624,7 @@
       if (masked) return 'Rp ••••••';
       const abs = Math.abs(Math.round(Number(num) || 0));
       let str = '';
-      if (short) {
-        if (abs >= 1e9) str = (abs / 1e9).toFixed(1).replace(/\.0$/, '').replace('.', ',') + 'M';
-        else if (abs >= 1e6) str = (abs / 1e6).toFixed(1).replace(/\.0$/, '').replace('.', ',') + 'jt';
-        else if (abs >= 1e3) str = Math.round(abs / 1e3) + 'rb';
-        else str = String(abs);
-      } else {
-        str = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-      }
+      str = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
       const prefix = signed ? (num > 0 ? '+Rp ' : num < 0 ? '-Rp ' : 'Rp ') : (num < 0 ? '-Rp ' : 'Rp ');
       return (short ? (num < 0 ? '-' : signed && num > 0 ? '+' : '') : prefix) + str;
     }
@@ -888,7 +907,7 @@
     }
 
     function renderBudgetIndicator(s) {
-      const rows = s.envRows.filter(e => !e.isSavings).map(e => {
+      const rows = s.envRows.map(e => {
         const ratio = e.effective > 0 ? e.spent / e.effective : (e.spent > 0 ? 2 : 0);
         const [color, label] = ratio >= 1 ? ['#E5486D', ratio > 1 ? 'Over budget' : 'Habis'] : ratio >= 0.75 ? ['#F97316', 'Menipis'] : ['#129E73', 'Aman'];
         return `<div>
@@ -911,23 +930,23 @@
       const sel = (ui.calDay || '').startsWith(ym) ? ui.calDay : (today.startsWith(ym) ? today : ym + '-01');
       const billsOn = d => getUnpaidBills(ym).filter(b => Math.min(count, b.dueDay) === d);
       const short = n => state.hideBalance ? '••' : formatRp(n, { short: true, masked: false });
-      let cells = '<div></div>'.repeat(lead);
+      let cells = '<div class="border-b border-r border-[#D8CFF0]"></div>'.repeat(lead);
       for (let d = 1; d <= count; d++) {
         const iso = ym + '-' + String(d).padStart(2, '0');
         const list = state.transactions.filter(t => t.date === iso);
         const sum = type => list.filter(t => t.type === type).reduce((a, t) => a + Number(t.amount), 0);
         const inc = sum('income'), exp = sum('expense');
-        cells += `<button type="button" data-cal-day="${iso}" class="flex min-h-[52px] flex-col items-center rounded-xl border-2 py-1 cursor-pointer ${iso === sel ? 'border-[#8B6CE8] bg-[#F1ECFF]' : 'border-transparent'}">
-          <span class="flex h-5 w-5 items-center justify-center rounded-full text-xs font-bold ${iso === today ? 'bg-[#6A48CC] text-white' : ''}">${d}</span>
-          ${inc ? `<span class="text-[9px] font-bold text-[#0E8F67]">${short(inc)}</span>` : ''}
-          ${exp ? `<span class="text-[9px] font-bold text-[#D6335C]">${short(exp)}</span>` : ''}
+        cells += `<button type="button" data-cal-day="${iso}" class="flex min-h-[60px] min-w-0 flex-col items-center border-b border-r border-[#D8CFF0] py-1 cursor-pointer ${iso === sel ? 'bg-[#E9E1FF]' : ''}">
+          <span style="font-size:16px!important" class="flex h-7 w-7 items-center justify-center rounded-full font-extrabold ${iso === today ? 'bg-[#6A48CC] text-white' : ''}">${d}</span>
+          ${inc ? `<span style="font-size:9px!important" class="font-semibold text-[#0E8F67]">${short(inc)}</span>` : ''}
+          ${exp ? `<span style="font-size:9px!important" class="font-semibold text-[#D6335C]">${short(exp)}</span>` : ''}
           ${billsOn(d).length ? '<span class="h-1.5 w-1.5 rounded-full bg-[#D98A16]"></span>' : ''}
         </button>`;
       }
       const dayTx = state.transactions.filter(t => t.date === sel);
       const dayBills = billsOn(Number(sel.slice(8))).map(b => `<p class="py-1 text-xs font-bold text-[#B45309]">🧾 ${escapeHtml(b.name)} jatuh tempo · ${formatRp(b.amount)}</p>`).join('');
       return `<section class="soft-card p-3 space-y-2">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div><h2 class="text-sm font-extrabold">Kalender Keuangan</h2><p class="text-xs text-[#6C6480]">Hari ini: ${formatDateID(today)}</p></div>
           <div class="flex items-center gap-1 text-xs font-bold">
             <button type="button" data-cal-shift="-1" class="h-7 w-7 rounded-full bg-[#F1ECFF]" aria-label="Bulan sebelumnya">‹</button>
@@ -937,15 +956,33 @@
           </div>
         </div>
         <div class="grid grid-cols-7 text-center text-[11px] font-bold text-[#6C6480]">${['Sen','Sel','Rab','Kam','Jum','Sab','Min'].map(x => `<span>${x}</span>`).join('')}</div>
-        <div class="grid grid-cols-7 gap-0.5">${cells}</div>
+        <div class="grid grid-cols-7 border-l border-t border-[#D8CFF0]">${cells}${'<div class="border-b border-r border-[#D8CFF0]"></div>'.repeat((7 - (lead + count) % 7) % 7)}</div>
         <p class="text-[11px] text-[#6C6480]"><span class="text-[#0E8F67]">Hijau</span> masuk · <span class="text-[#D6335C]">merah</span> keluar · titik kuning tagihan belum dibayar</p>
         <div class="border-t border-dashed border-[#EAE4F5] pt-2"><p class="text-xs font-extrabold">${formatDateID(sel)}</p>${dayBills}${dayTx.map(t => renderTxRow(t, true)).join('') || '<p class="py-2 text-xs text-[#6C6480]">Belum ada transaksi.</p>'}</div>
       </section>`;
     }
 
     function renderScanItems(items) {
-      if (!items || !items.length) return '';
-      return `<div class="rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] p-2 space-y-1.5"><p class="text-xs font-extrabold">Cek item (kosongkan nama untuk menghapus)</p>${items.map((i, n) => `<div class="flex gap-1.5"><input data-item="${n}" data-key="name" value="${escapeHtml(i.name)}" class="min-w-0 flex-1 rounded-lg border border-[#EAE4F5] px-2 py-1 text-xs" /><input data-item="${n}" data-key="price" type="number" min="0" value="${Number(i.price) || 0}" class="w-24 rounded-lg border border-[#EAE4F5] px-2 py-1 text-right text-xs" /></div>`).join('')}</div>`;
+      const total = ui.modal?.scan?.receiptTotal;
+      const sum = (items || []).reduce((a, i) => a + (Number(i.price) || 0), 0);
+      return `<div id="scan-box" class="rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] p-2 space-y-1.5">
+        ${items?.length ? `<p class="text-xs font-extrabold">Rincian item</p>${items.map((i, n) => `<div class="flex gap-1.5"><input data-item="${n}" data-key="name" value="${escapeHtml(i.name)}" placeholder="Nama item" aria-label="Nama item" class="min-w-0 flex-1 rounded-lg border border-[#EAE4F5] px-2 py-1.5 text-xs" /><input data-item="${n}" data-key="price" type="number" min="0" value="${Number(i.price) || ''}" placeholder="Nominal" aria-label="Nominal" class="w-24 rounded-lg border border-[#EAE4F5] px-2 py-1.5 text-right text-xs" /><button type="button" data-item-del="${n}" aria-label="Hapus item" class="h-8 w-8 shrink-0 rounded-lg bg-[#FDECF1] text-xs font-bold text-[#E5486D]">✕</button></div>`).join('')}` : ''}
+        ${total && total !== sum ? `<p class="text-[11px] text-[#B45309]">Total di struk ${formatRp(total, { masked: false })}. Tambahkan item kalau ada pajak atau yang terlewat.</p>` : ''}
+        <button type="button" id="item-add" class="w-full rounded-lg bg-[#F1ECFF] py-2 text-xs font-extrabold text-[#6A48CC]">+ Tambah item</button></div>`;
+    }
+
+    function bindScanItems() {
+      const box = document.getElementById('scan-box');
+      if (!box) return;
+      const items = () => ((ui.modal.scan ||= {}).items ||= []);
+      const recount = () => { document.getElementById('tx-amount').value = items().reduce((a, i) => a + (Number(i.price) || 0), 0) || ''; };
+      const redraw = () => { box.outerHTML = renderScanItems(items()); recount(); bindScanItems(); };
+      box.querySelectorAll('[data-item]').forEach(el => el.addEventListener('input', () => {
+        items()[el.dataset.item][el.dataset.key] = el.dataset.key === 'price' ? Number(el.value) || 0 : el.value;
+        if (el.dataset.key === 'price') recount();
+      }));
+      box.querySelectorAll('[data-item-del]').forEach(el => el.addEventListener('click', () => { items().splice(Number(el.dataset.itemDel), 1); redraw(); }));
+      document.getElementById('item-add').addEventListener('click', () => { items().push({ name: '', qty: 1, price: 0 }); redraw(); });
     }
 
     function renderItems(items) {
@@ -1003,7 +1040,9 @@
         const total = Math.round(Number(r && r.total) || 0);
         if (total <= 0) return say('Struk tidak terbaca. Coba foto yang lebih jelas.');
         const cat = 'belanja';
-        openModal({ type: 'tx', mode: 'expense', amount: total, cat, scan: {
+        const rows = (Array.isArray(r.items) ? r.items : []).reduce((a, i) => a + (Number(i.price) || 0), 0);
+        openModal({ type: 'tx', mode: 'expense', amount: rows || total, cat, scan: {
+          receiptTotal: total,
           note: 'Belanja ' + String(r.store || 'dari struk'),
           date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : todayISO(),
           items: (Array.isArray(r.items) ? r.items : []).map(i => ({ name: String(i.name || 'Item'), qty: Number(i.qty) || 1, price: Number(i.price) || 0 }))
@@ -1052,6 +1091,13 @@
       document.getElementById('as-converted').textContent = 'Setara ' + formatRp(total, { masked: false });
     }
 
+    Object.entries({
+      stock_id: "ACES:Aspirasi Hidup Indonesia|ADMR:Alamtri Minerals|AKRA:AKR Corporindo|AMMN:Amman Mineral|ARTO:Bank Jago|AUTO:Astra Otoparts|AVIA:Avia Avian|BBTN:Bank Tabungan Negara|BBYB:Bank Neo Commerce|BDMN:Bank Danamon|BFIN:BFI Finance|BJBR:Bank BJB|BJTM:Bank Jatim|BNGA:Bank CIMB Niaga|BNII:Maybank Indonesia|BREN:Barito Renewables|BRMS:Bumi Resources Minerals|BRPT:Barito Pacific|BSDE:Bumi Serpong Damai|BUKA:Bukalapak|BUMI:Bumi Resources|CMRY:Cisarua Mountain Dairy|CPIN:Charoen Pokphand|CTRA:Ciputra Development|DSNG:Dharma Satya Nusantara|ELSA:Elnusa|EMTK:Elang Mahkota Teknologi|ENRG:Energi Mega Persada|ERAA:Erajaya|ESSA:ESSA Industries|EXCL:XLSmart Telecom|GGRM:Gudang Garam|HEAL:Medikaloka Hermina|HMSP:HM Sampoerna|HRUM:Harum Energy|INCO:Vale Indonesia|INKP:Indah Kiat Pulp|INTP:Indocement|ISAT:Indosat|ITMG:Indo Tambangraya Megah|JPFA:Japfa Comfeed|JSMR:Jasa Marga|LSIP:London Sumatra|MAPA:MAP Aktif|MAPI:Mitra Adiperkasa|MBMA:Merdeka Battery|MEDC:Medco Energi|MIKA:Mitra Keluarga|MNCN:Media Nusantara Citra|MTEL:Dayamitra Telekomunikasi|MYOR:Mayora Indah|NCKL:Trimegah Bangun Persada|PANI:Pantai Indah Kapuk Dua|PGAS:Perusahaan Gas Negara|PGEO:Pertamina Geothermal|PNLF:Panin Financial|PTPP:PP|PWON:Pakuwon Jati|SCMA:Surya Citra Media|SIDO:Sido Muncul|SILO:Siloam Hospitals|SMGR:Semen Indonesia|SMRA:Summarecon|SRTG:Saratoga|TBIG:Tower Bersama|TINS:Timah|TKIM:Tjiwi Kimia|TOWR:Sarana Menara Nusantara|TPIA:Chandra Asri|ULTJ:Ultrajaya|UNTR:United Tractors|WIFI:Solusi Sinergi Digital|WIKA:Wijaya Karya",
+      stock_us: "ABNB:Airbnb|ADBE:Adobe|AVGO:Broadcom|AXP:American Express|BA:Boeing|BABA:Alibaba|BAC:Bank of America|BRK.B:Berkshire Hathaway|COIN:Coinbase|COST:Costco|CRM:Salesforce|CSCO:Cisco|CVX:Chevron|DIS:Disney|GOOG:Alphabet C|GS:Goldman Sachs|HD:Home Depot|IBM:IBM|INTC:Intel|JNJ:Johnson & Johnson|JPM:JPMorgan Chase|LLY:Eli Lilly|MA:Mastercard|MCD:McDonald's|MRK:Merck|MS:Morgan Stanley|MSTR:Strategy|MU:Micron|NKE:Nike|ORCL:Oracle|PEP:PepsiCo|PFE:Pfizer|PG:Procter & Gamble|PLTR:Palantir|PYPL:PayPal|QCOM:Qualcomm|SBUX:Starbucks|SHOP:Shopify|SMCI:Super Micro|SNOW:Snowflake|SOFI:SoFi|SPOT:Spotify|T:AT&T|TSM:TSMC|UBER:Uber|UNH:UnitedHealth|V:Visa|VZ:Verizon|WMT:Walmart|XOM:Exxon Mobil|VTI:Vanguard Total Market ETF|VT:Vanguard Total World ETF|IVV:iShares S&P 500 ETF|SCHD:Schwab Dividend ETF|GLD:SPDR Gold Shares|SLV:iShares Silver Trust|TLT:iShares 20+ Treasury ETF",
+      crypto: "TRX:TRON|AVAX:Avalanche|LINK:Chainlink|DOT:Polkadot|SHIB:Shiba Inu|LTC:Litecoin|BCH:Bitcoin Cash|UNI:Uniswap|ATOM:Cosmos|XLM:Stellar|NEAR:NEAR Protocol|APT:Aptos|ARB:Arbitrum|OP:Optimism|SUI:Sui|PEPE:Pepe|HBAR:Hedera|FIL:Filecoin|ICP:Internet Computer|ETC:Ethereum Classic|AAVE:Aave|INJ:Injective|POL:Polygon|HYPE:Hyperliquid|PAXG:PAX Gold|XAUT:Tether Gold|WLD:Worldcoin|RENDER:Render",
+      forex: "CHF:Franc Swiss|HKD:Dolar Hong Kong|NZD:Dolar Selandia Baru|CAD:Dolar Kanada|THB:Baht Thailand|PHP:Peso Filipina|VND:Dong Vietnam|INR:Rupee India|TWD:Dolar Taiwan|AED:Dirham UEA|TRY:Lira Turki|QAR:Riyal Qatar|KWD:Dinar Kuwait|BND:Dolar Brunei|SEK:Krona Swedia|NOK:Krone Norwegia|DKK:Krone Denmark|RUB:Rubel Rusia",
+    }).forEach(([k, str]) => { const have = new Set(SUGGEST[k].map(x => x[0])); SUGGEST[k].push(...toPairs(str).filter(x => !have.has(x[0]))); });
+
     function showSuggest() {
       const box = document.getElementById('as-suggest');
       if (!box) return;
@@ -1060,10 +1106,10 @@
       const q = input.value.trim().toLowerCase();
       const list = SUGGEST[kind] || [];
       const exact = list.find(([c]) => c.toLowerCase() === q);
-      const hits = list.filter(([c, n]) => (c + ' ' + n).toLowerCase().includes(q)).slice(0, 6);
+      const hits = list.filter(([c, n]) => (c + ' ' + n).toLowerCase().includes(q)).sort((x, y) => y[0].toLowerCase().startsWith(q) - x[0].toLowerCase().startsWith(q)).slice(0, 8);
       box.innerHTML = exact ? `<p class="text-xs font-bold text-[#0E8F67]">✓ ${escapeHtml(exact[0])} · ${escapeHtml(exact[1])}</p>`
         : hits.length ? hits.map(([c, n]) => `<button type="button" data-sg="${c}" class="rounded-full bg-[#F1ECFF] px-2.5 py-1 text-xs font-bold text-[#6A48CC]">${c} · ${escapeHtml(n)}</button>`).join('')
-        : list.length ? '<p class="text-xs font-bold text-[#B45309]">Kode tidak ada di daftar saran. Pastikan ejaannya benar.</p>' : '';
+        : list.length ? '<p class="text-xs font-bold text-[#B45309]">Tidak ada di daftar saran. Kode tetap bisa disimpan, cek ejaannya.</p>' : '';
       box.querySelectorAll('[data-sg]').forEach(b => b.addEventListener('click', () => {
         input.value = b.dataset.sg;
         document.getElementById('as-name').value = list.find(([c]) => c === b.dataset.sg)[1];
@@ -1160,27 +1206,6 @@
       return `<details><summary class="cursor-pointer font-extrabold text-[#6A48CC]">Riwayat (${a.history.length})</summary>${a.history.map(h => `<div class="flex justify-between gap-2 border-t border-dashed border-[#EAE4F5] py-1"><span>${formatDateID(h.date)} · ${escapeHtml(h.note)}</span><span class="shrink-0 text-right font-bold ${h.delta >= 0 ? 'text-[#0E8F67]' : 'text-[#D6335C]'}">${h.delta >= 0 ? '+' : '−'}${formatRp(Math.abs(h.delta))}<br><span class="text-[#6C6480]">${formatRp(h.value)}</span></span></div>`).join('')}</details>`;
     }
 
-    function addMoveButtons(selector, attr, key, root = document) {
-      const els = [...root.querySelectorAll(selector)];
-      const ids = els.map(el => el.getAttribute(attr));
-      els.forEach((el, i) => {
-        const box = document.createElement('span');
-        box.className = 'inline-flex shrink-0 gap-1 mr-1';
-        [[-1, '▲'], [1, '▼']].forEach(([step, icon]) => {
-          const b = document.createElement('button');
-          b.type = 'button'; b.textContent = icon; b.disabled = !ids[i + step];
-          b.setAttribute('aria-label', step < 0 ? 'Naikkan' : 'Turunkan');
-          b.className = 'h-7 w-7 rounded-full bg-[#F1ECFF] text-[10px] text-[#6A48CC] disabled:opacity-30';
-          b.addEventListener('click', ev => {
-            ev.stopPropagation();
-            const list = state[key], x = list.findIndex(v => v.id === ids[i]), y = list.findIndex(v => v.id === ids[i + step]);
-            [list[x], list[y]] = [list[y], list[x]]; saveState(); render();
-          });
-          box.appendChild(b);
-        });
-        el.before(box);
-      });
-    }
 
     function addEnvelopeHistory() {
       document.querySelectorAll('[data-edit-env]').forEach(el => {
@@ -1308,7 +1333,9 @@
           <!-- 3. Five Quick-Access Icon Strip -->
           <section class="soft-card px-2 py-3.5 sm:px-5">
             <div class="grid grid-cols-5 gap-1">
-              <button type="button" data-action="go-assets" class="quick-icon-btn flex flex-col items-center gap-1.5 rounded-2xl py-1 hover:bg-[#F8F5FF] transition cursor-pointer">
+              
+
+              <button type="button" data-action="go-assets" class="quick-icon-btn flex flex-col items-center gap-1.5 rounded-2xl py-1">
                 <div class="flex h-11 w-11 items-center justify-center">${ICONS_3D.portfolio}</div>
                 <span class="text-xs font-semibold text-[#3C3452]">Aset</span>
               </button>
@@ -1356,67 +1383,15 @@
                   Dompet ${state.hideBalance ? '••••' : formatRp(totalWallets, { short: true })} · Aset ${state.hideBalance ? '••••' : formatRp(pf.totalValue, { short: true })}${pf.activePayable > 0 ? ` · Utang -${state.hideBalance ? '••••' : formatRp(pf.activePayable, { short: true })}` : ''}
                 </p>
               </div>
-
-              <div class="grid grid-cols-4 gap-2 sm:gap-5 shrink-0">
-                <button type="button" data-action="add-income" class="flex flex-col items-center gap-1.5 cursor-pointer">
-                  <span class="wallet-action-dot flex h-10 w-10 items-center justify-center rounded-full text-white">
-                    <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                  </span>
-                  <span class="text-xs font-bold text-[#1F1B2E]">Masuk</span>
-                </button>
-
-                <button type="button" data-modal="split-salary" class="flex flex-col items-center gap-1.5 cursor-pointer">
-                  <span class="wallet-action-dot flex h-10 w-10 items-center justify-center rounded-full text-white">
-                    <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7M18 14v6M15 17h6"/></svg>
-                  </span>
-                  <span class="text-xs font-bold text-[#1F1B2E]">Bagi Gaji</span>
-                </button>
-
-                <button type="button" data-modal="new-asset" class="flex flex-col items-center gap-1.5 cursor-pointer">
-                  <span class="wallet-action-dot flex h-10 w-10 items-center justify-center rounded-full text-white">
-                    <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6 4 4 6-8M14 7h6v6"/></svg>
-                  </span>
-                  <span class="text-xs font-bold text-[#1F1B2E]">Aset +</span>
-                </button>
-
-                <button type="button" data-modal="wallets" class="flex flex-col items-center gap-1.5 cursor-pointer">
-                  <span class="wallet-action-dot flex h-10 w-10 items-center justify-center rounded-full text-white">
-                    <svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><circle cx="6.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="17.5" cy="12" r="2"/></svg>
-                  </span>
-                  <span class="text-xs font-bold text-[#1F1B2E]">Dompet</span>
-                </button>
+              <div class="grid shrink-0 grid-cols-4 gap-2">
+                <button type="button" data-action="add-income" class="flex min-h-[44px] flex-col items-center gap-1 text-xs font-bold text-[#3C3452]"><span class="flex h-11 w-11 items-center justify-center rounded-full bg-[#8B6CE8] text-lg text-white">+</span>Masuk</button>
+                <button type="button" data-modal="split-salary" class="flex min-h-[44px] flex-col items-center gap-1 text-xs font-bold text-[#3C3452]"><span class="flex h-11 w-11 items-center justify-center rounded-full bg-[#8B6CE8] text-lg text-white">≡</span>Bagi Gaji</button>
+                <button type="button" data-modal="new-asset" class="flex min-h-[44px] flex-col items-center gap-1 text-xs font-bold text-[#3C3452]"><span class="flex h-11 w-11 items-center justify-center rounded-full bg-[#8B6CE8] text-lg text-white">↗</span>Aset +</button>
+                <button type="button" data-modal="wallets" class="flex min-h-[44px] flex-col items-center gap-1 text-xs font-bold text-[#3C3452]"><span class="flex h-11 w-11 items-center justify-center rounded-full bg-[#8B6CE8] text-lg text-white">⋯</span>Dompet</button>
               </div>
             </div>
           </section>
-
-          <!-- 5. Compact Tabungan & Aset Breakdown Preview -->
-          <section class="soft-card p-4 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <div>
-                <h2 class="text-sm font-extrabold text-[#1F1B2E]">Komposisi Tabungan & Aset</h2>
-                <p class="text-xs text-[#6C6480] tabular-nums">
-                  Imbal hasil total:
-                  <span class="font-bold ${pf.pnl >= 0 ? 'text-[#0E8F67]' : 'text-[#D6335C]'}">${state.hideBalance ? '••••' : formatRp(pf.pnl, { short: true, signed: true })} (${pf.pnl >= 0 ? '+' : ''}${pf.pnlPct.toFixed(1).replace('.', ',')}%)</span>
-                </p>
-              </div>
-              <button type="button" data-action="go-assets" class="shrink-0 text-xs font-bold text-[#6A48CC] hover:underline cursor-pointer">Kelola →</button>
-            </div>
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              ${Object.entries(ASSET_CLASSES).filter(([k]) => pf.byClass[k] > 0).map(([k, meta]) => {
-                const val = pf.byClass[k];
-                const pct = pf.totalValue > 0 ? Math.round((val / pf.totalValue) * 100) : 0;
-                return `
-                  <button type="button" data-class="${k}" class="flex items-center gap-2.5 rounded-2xl border border-[#EFEAF9] bg-[#FCFAFF] p-2.5 text-left hover:border-[#C4B5FD] transition cursor-pointer">
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base font-bold" style="background:${meta.bg}; color:${meta.color}">${meta.emoji}</span>
-                    <div class="min-w-0">
-                      <p class="truncate text-xs font-bold text-[#1F1B2E]">${meta.short}</p>
-                      <p class="text-xs font-extrabold tabular-nums" style="color:${meta.color}">${state.hideBalance ? '••••' : formatRp(val, { short: true })} <span class="font-semibold text-[#9A91B0]">${pct}%</span></p>
-                    </div>
-                  </button>`;
-              }).join('')}
-            </div>
-          </section>
-
+          ${renderComposition(pf)}
           ${renderBudgetIndicator(s)}
           ${renderCashSummary()}
           ${renderCalendar()}
@@ -1479,32 +1454,11 @@
               </div>`}
             </div>
           </div>
+          ${renderCategorySummary(s)}
+          <section class="soft-card p-4"><h2 class="mb-1 text-sm font-extrabold">Transaksi Terbaru</h2>${recentTxs.map(t => renderTxRow(t, true)).join('') || '<p class="text-xs text-[#6C6480]">Belum ada transaksi.</p>'}</section>
+
         </div>
 
-        <!-- 7. Zig-zag Divider & Monthly Summary -->
-        <div class="mt-6 bg-white pt-1 pb-6 shadow-[0_1px_0_#EAE4F5]">
-          <div class="zigzag-divider -mt-4 mb-3"></div>
-          <div class="px-4 sm:px-6 space-y-5">
-            <h2 class="section-divider"><span>📊 Ringkasan bulan ini</span></h2>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="rounded-[22px] border border-[#EAE4F5] bg-[#FCFAFF] p-4">
-                <div class="mb-3 flex items-center justify-between">
-                  <h3 class="text-sm font-extrabold text-[#1F1B2E]">Pengeluaran per Kategori</h3>
-                  <button type="button" data-modal="analytics" class="text-xs font-bold text-[#6A48CC] hover:underline cursor-pointer">Analitik →</button>
-                </div>
-                ${buildGenericDonutSvg(Object.entries(s.byCategory), s.expense, 'Keluar', CATEGORIES)}
-              </div>
-
-              <div class="rounded-[22px] border border-[#EAE4F5] bg-[#FCFAFF] p-4">
-                <div class="mb-3 flex items-center justify-between">
-                  <h3 class="text-sm font-extrabold text-[#1F1B2E]">Transaksi Terbaru</h3>
-                  <button type="button" data-action="go-history" class="text-xs font-bold text-[#6A48CC] hover:underline cursor-pointer">Lihat semua →</button>
-                </div>
-                ${recentTxs.length ? `<div class="divide-y divide-[#F3EEFF]">${recentTxs.map(tx => renderTxRow(tx, true)).join('')}</div>` : `<div class="py-8 text-center text-xs text-[#6C6480]">Belum ada transaksi bulan ini.</div>`}
-              </div>
-            </div>
-          </div>
-        </div>
       </div>`;
     }
 
@@ -1536,7 +1490,42 @@
         </button>`;
     }
 
+    function gainLine(val, cost) {
+      const d = val - cost, p = cost > 0 ? d / cost * 100 : 0;
+      const color = d > 0 ? '#0E8F67' : d < 0 ? '#D6335C' : '#6C6480';
+      const icon = d > 0 ? '▲ +' : d < 0 ? '▼ -' : '● ';
+      return `<span class="block text-xs font-extrabold tabular-nums" style="color:${color}">${icon}${formatRp(Math.abs(d))} (${Math.abs(p).toFixed(1).replace('.', ',')}%)</span>`;
+    }
+    const costOf = list => list.reduce((t, a) => t + (Number(a.cost) || Number(a.value) || 0), 0);
+
+    function renderComposition(pf) {
+      const tiles = Object.entries(pf.byClass).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => {
+        const meta = ASSET_CLASSES[k] || ASSET_CLASSES.other;
+        return `<button type="button" data-class="${k}" class="min-w-0 rounded-2xl border border-[#EAE4F5] bg-[#FAF8FF] p-2.5 text-left">
+          <span class="block truncate text-xs font-extrabold">${meta.emoji} ${meta.label}</span>
+          <span class="block text-xs font-bold">${formatRp(v)} · ${pf.totalValue > 0 ? Math.round(v / pf.totalValue * 100) : 0}%</span>
+          ${gainLine(v, costOf(state.assets.filter(a => a.kind === k)))}</button>`;
+      }).join('');
+      return `<section class="soft-card p-4"><h2 class="text-sm font-extrabold">Komposisi Tabungan &amp; Aset</h2>
+        <p class="mb-2 text-xs text-[#6C6480]">Untung/rugi total: ${state.hideBalance ? '••••' : formatRp(pf.pnl, { signed: true })}</p>
+        <div class="grid grid-cols-2 gap-2">${tiles || '<p class="text-xs text-[#6C6480]">Belum ada aset.</p>'}</div></section>`;
+    }
+
+    function renderCategorySummary(s) {
+      return `<section class="soft-card p-4"><div class="mb-3 flex items-center justify-between"><h2 class="text-sm font-extrabold">Pengeluaran per Kategori</h2><button type="button" data-modal="analytics" class="text-xs font-bold text-[#6A48CC]">Analitik →</button></div>${buildGenericDonutSvg(Object.entries(s.byCategory), s.expense, 'Keluar', CATEGORIES)}</section>`;
+    }
+
     function renderHistory() {
+      const tab = ui.hTab || 'daftar';
+      const bar = `<div class="grid grid-cols-3 gap-1 rounded-2xl border border-[#EAE4F5] bg-white p-1.5">${[['daftar','Daftar'],['kalender','Kalender'],['ringkasan','Ringkasan']].map(([k, l]) => `<button type="button" data-htab="${k}" class="rounded-xl text-xs font-extrabold ${tab === k ? 'bg-[#8B6CE8] text-white' : 'text-[#6C6480]'}">${l}</button>`).join('')}</div>`;
+      if (tab === 'daftar') return `<div class="px-4 pt-4 sm:px-6">${bar}</div>` + renderHistoryList();
+      const s = getMonthSummary();
+      const month = `<div class="flex items-center justify-between rounded-2xl border border-[#EAE4F5] bg-white p-1.5"><button type="button" id="btn-prev-month" aria-label="Bulan sebelumnya" class="rounded-xl bg-[#F1ECFF] font-extrabold text-[#6A48CC]">‹</button><b class="text-sm">${getMonthLabel(state.activeMonth)}</b><button type="button" id="btn-next-month" aria-label="Bulan berikutnya" class="rounded-xl bg-[#F1ECFF] font-extrabold text-[#6A48CC]">›</button></div>`;
+      const body = tab === 'kalender' ? renderCalendar() : `${month}${renderCashSummary()}${renderCategorySummary(s)}`;
+      return `<div class="view-enter space-y-4 px-4 pt-4 sm:px-6">${bar}${body}</div>`;
+    }
+
+    function renderHistoryList() {
       const s = getMonthSummary();
       const q = ui.historySearch.trim().toLowerCase();
       let list = [...s.txs].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
@@ -1640,10 +1629,8 @@
                   <p class="text-base font-extrabold text-[#1F1B2E]">${formatRp(val)}</p>
                 </div>
                 <div class="text-right">
-                  ${cost !== val
-                    ? `<span class="rounded-full px-2.5 py-0.5 text-xs font-extrabold ${gain >= 0 ? 'bg-[#E6F7F1] text-[#0E8F67]' : 'bg-[#FDECF1] text-[#D6335C]'}">${gain >= 0 ? '+' : ''}${state.hideBalance ? '••••' : formatRp(gain, { short: true })} (${gain >= 0 ? '+' : ''}${gainPct.toFixed(1).replace('.', ',')}%)</span>
-                       <p class="mt-0.5 text-[12px] text-[#9A91B0]">Modal ${formatRp(cost, { short: true })}</p>`
-                    : `<p class="text-xs font-semibold text-[#6C6480]">${escapeHtml(a.note || 'Tersimpan aman')}</p>`}
+                  <p class="text-[12px] text-[#6C6480]">Modal ${formatRp(cost)}</p>
+                  ${gainLine(val, cost)}
                 </div>
               </div>
             </div>`;
@@ -1653,24 +1640,14 @@
         const runwayColor = pf.emergencyMonths >= 6 ? '#0E8F67' : pf.emergencyMonths >= 3 ? '#D98A16' : '#D6335C';
 
         bodyHtml = `
-          <div class="wallet-strip p-4 space-y-3">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p class="text-xs font-semibold text-[#5A4E73]">Total Tabungan & Aset</p>
-                <p class="text-2xl font-extrabold text-[#1F1B2E] tabular-nums">${formatRp(pf.totalValue)}</p>
-                <p class="mt-0.5 text-xs font-bold tabular-nums ${pf.pnl >= 0 ? 'text-[#0E8F67]' : 'text-[#D6335C]'}">
-                  Untung/Rugi: ${state.hideBalance ? '••••' : formatRp(pf.pnl, { signed: true })} (${pf.pnl >= 0 ? '+' : ''}${pf.pnlPct.toFixed(1).replace('.', ',')}%)
-                </p>
-              </div>
-              <div class="rounded-2xl bg-white/85 px-3.5 py-2.5 border border-[#EAE4F5] text-right">
-                <p class="text-[12px] font-semibold text-[#6C6480]">Ketahanan Dana Likuid</p>
-                <p class="text-base font-extrabold tabular-nums" style="color:${runwayColor}">${pf.emergencyMonths.toFixed(1).replace('.', ',')} bulan</p>
-                <p class="text-[12px] font-bold" style="color:${runwayColor}">${runwayText}</p>
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-2 pt-1 text-xs font-semibold text-[#5A4E73]">
-              <span class="rounded-full bg-white/90 px-3 py-1 border border-[#EAE4F5] tabular-nums">💧 Likuid (Cash & RDPU): <b>${formatRp(pf.liquidValue, { short: true })}</b></span>
-              <span class="rounded-full bg-white/90 px-3 py-1 border border-[#EAE4F5] tabular-nums">📈 Investasi: <b>${formatRp(pf.totalValue - pf.liquidValue, { short: true })}</b></span>
+          <div class="soft-card p-4">
+            <p class="text-xs font-semibold text-[#5A4E73]">Total Tabungan & Aset</p>
+            <p class="text-2xl font-extrabold tabular-nums">${formatRp(pf.totalValue)}</p>
+            ${gainLine(pf.totalValue, costOf(state.assets))}
+            <div class="mt-3 divide-y divide-[#EAE4F5] border-t border-[#EAE4F5] text-xs tabular-nums">
+              <div class="flex items-center justify-between gap-3 py-2"><span class="text-[#6C6480]">Dana likuid (Cash &amp; RDPU)</span><b class="text-right">${formatRp(pf.liquidValue)}</b></div>
+              <div class="flex items-center justify-between gap-3 py-2"><span class="text-[#6C6480]">Investasi</span><b class="text-right">${formatRp(pf.totalValue - pf.liquidValue)}</b></div>
+              <div class="flex items-center justify-between gap-3 py-2"><span class="text-[#6C6480]">Ketahanan dana likuid</span><b class="text-right"><span style="color:${runwayColor}">${pf.emergencyMonths.toFixed(1).replace('.', ',')} bulan · ${runwayText}</span></b></div>
             </div>
           </div>
 
@@ -1679,7 +1656,7 @@
             ${buildGenericDonutSvg(Object.entries(pf.byClass), pf.totalValue, 'Total Aset', ASSET_CLASSES)}
           </div>
 
-          <div class="grid grid-cols-2 gap-2">${DETAIL_KINDS.map(k => `<button type="button" data-class="${k}" class="soft-card p-3 text-left text-xs font-extrabold">${ASSET_CLASSES[k].emoji} ${ASSET_CLASSES[k].label}<span class="block text-[#6C6480]">${formatRp(pf.byClass[k] || 0, { short: true })} · ${state.assets.filter(a => a.kind === k).length} aset →</span></button>`).join('')}</div>
+          <div class="grid grid-cols-2 gap-2">${DETAIL_KINDS.map(k => { const list = state.assets.filter(a => a.kind === k); return `<button type="button" data-class="${k}" class="soft-card min-w-0 p-3 text-left text-xs font-extrabold">${ASSET_CLASSES[k].emoji} ${ASSET_CLASSES[k].label}<span class="block text-[#6C6480]">${formatRp(pf.byClass[k] || 0)} · ${list.length} aset →</span>${list.length ? gainLine(pf.byClass[k] || 0, costOf(list)) : ''}</button>`; }).join('')}</div>
           <p class="text-center text-[12px] text-[#6C6480]">Ketuk jenis aset untuk isi harga terkini.</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">${assetCards}</div>`;
       } else if (sub === 'pos') {
@@ -1688,7 +1665,7 @@
         const envCards = s.envRows.map(e => {
           const barColor = e.isSavings ? '#8B6CE8' : e.remaining < 0 ? '#E5486D' : e.pct >= 75 ? '#D98A16' : '#129E73';
           const needsCover = !e.isSavings && e.remaining < 0;
-          const pctDisplay = e.isSavings ? (e.base > 0 ? Math.max(0, Math.min(100, Math.round((e.effective / e.base) * 100))) : 100) : e.pct;
+          const pctDisplay = e.isSavings ? (e.base > 0 ? Math.max(0, Math.min(100, Math.round((e.remaining / e.base) * 100))) : (e.remaining > 0 ? 100 : 0)) : e.pct;
           return `
             <div class="soft-card p-4 space-y-3">
               <div class="flex items-start justify-between gap-2">
@@ -1696,7 +1673,7 @@
                   <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-xl" style="background:${e.color}20">${e.icon}</div>
                   <div class="min-w-0">
                     <p class="truncate text-sm font-extrabold text-[#1F1B2E]">${escapeHtml(e.name)}</p>
-                    <p class="text-xs text-[#6C6480] tabular-nums">${e.isSavings ? `Alokasi awal ${formatRp(e.base)}` : `Terpakai ${formatRp(e.spent)} dari ${formatRp(e.effective)}`}</p>
+                    <p class="text-xs text-[#6C6480] tabular-nums">${e.isSavings ? `Alokasi awal ${formatRp(e.base)} · terpakai ${formatRp(e.spent + e.outAmt)}` : `Terpakai ${formatRp(e.spent)} dari ${formatRp(e.effective)}`}</p>
                   </div>
                 </div>
                 <button type="button" data-edit-env="${e.id}" class="shrink-0 rounded-full bg-[#F1ECFF] px-3 py-1.5 text-xs font-bold text-[#6A48CC] hover:bg-[#E7DEFF] cursor-pointer">Atur</button>
@@ -1710,36 +1687,32 @@
                 <div class="h-full rounded-full transition-all duration-300" style="width:${pctDisplay}%; background:${barColor}"></div>
               </div>
               <div class="flex items-center justify-between text-xs font-bold">
-                <span class="tabular-nums" style="color:${barColor}">${e.isSavings ? 'Tersedia ' + formatRp(e.effective) : e.remaining < 0 ? 'Kurang ' + formatRp(Math.abs(e.remaining)) : 'Sisa ' + formatRp(e.remaining)}</span>
+                <span class="tabular-nums" style="color:${barColor}">${e.isSavings && e.remaining >= 0 ? 'Tersedia ' + formatRp(e.remaining) : e.remaining < 0 ? 'Kurang ' + formatRp(Math.abs(e.remaining)) : 'Sisa ' + formatRp(e.remaining)}</span>
                 <span class="text-[#6C6480] tabular-nums">${e.isSavings ? `${pctDisplay}% utuh` : `${e.pct}%`}</span>
               </div>
               <div class="flex gap-2">
                 ${needsCover && e.id !== savingsEnvId
                   ? `<button type="button" data-cover-env="${e.id}" data-cover-amt="${Math.abs(e.remaining)}" class="flex-1 rounded-full bg-[#E5486D] py-2 text-xs font-extrabold text-white cursor-pointer">⇄ Tutup dari Tabungan</button>`
-                  : `<button type="button" data-transfer-env="${e.id}" class="flex-1 rounded-full bg-[#F1ECFF] py-2 text-xs font-extrabold text-[#6A48CC] hover:bg-[#E7DEFF] cursor-pointer">⇄ Transfer Budget</button>`}
+                  : ''}
               </div>
             </div>`;
         }).join('');
 
         bodyHtml = `
-          <div class="wallet-strip p-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p class="text-xs font-semibold text-[#5A4E73]">Total Alokasi Gaji (${getMonthLabel(state.activeMonth, true)})</p>
-              <p class="text-xl font-extrabold text-[#1F1B2E] tabular-nums">${formatRp(s.totalAllocated)}</p>
-              <p class="mt-0.5 text-xs text-[#6C6480] tabular-nums">Belanja & kebutuhan: <b>${formatRp(s.spendingBudget)}</b> · Sisa <b>${formatRp(s.spendingLeft)}</b></p>
+          <div class="wallet-strip p-4">
+            <p class="text-xs text-[#6C6480]">Sisa budget belanja ${getMonthLabel(state.activeMonth, true)}</p>
+            <p class="text-2xl font-extrabold tabular-nums" style="color:${s.spendingLeft < 0 ? '#D6335C' : '#1F1B2E'}">${formatRp(s.spendingLeft)}</p>
+            <p class="text-xs text-[#6C6480] tabular-nums">dari ${formatRp(s.spendingBudget)}</p>
+            <div class="mt-3 border-t border-[#EAE4F5] pt-2 text-xs text-[#6C6480] tabular-nums">
+              <div class="flex justify-between gap-3"><span>Total alokasi gaji</span><span>${formatRp(s.totalAllocated)}</span></div>
+              ${s.pulledFromSavings > 0 ? `<div class="flex justify-between gap-3"><span>Diambil dari Tabungan</span><span>${formatRp(s.pulledFromSavings)}</span></div>` : ''}
             </div>
-            <div class="flex flex-col items-end gap-1">
-              ${s.pulledFromSavings > 0
-                ? `<span class="rounded-full bg-[#FDECF1] px-3 py-1 text-xs font-extrabold text-[#D6335C] tabular-nums">-${formatRp(s.pulledFromSavings, { short: true })} dari Tabungan</span>`
-                : `<span class="rounded-full bg-[#E6F7F1] px-3 py-1 text-xs font-extrabold text-[#0E8F67]">✓ Tabungan utuh</span>`}
-              <button type="button" data-modal="new-env" class="text-xs font-bold text-[#6A48CC] hover:underline cursor-pointer">+ Tambah Pos</button>
-            </div>
+            <button type="button" data-modal="new-env" class="mt-3 min-h-[44px] w-full rounded-full border border-[#8B6CE8] text-xs font-bold text-[#6A48CC]">+ Tambah Pos</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">${envCards}</div>
           <section class="soft-card p-4 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-sm font-extrabold text-[#1F1B2E]">Riwayat Transfer Budget</h2>
-              <button type="button" data-modal="budget-transfer" class="text-xs font-bold text-[#6A48CC] hover:underline cursor-pointer">+ Pindah pos</button>
             </div>
             ${budgetTransfers.length ? `<div class="divide-y divide-[#F3EEFF]">${budgetTransfers.map(bt => {
               const fromE = state.envelopes.find(x => x.id === bt.fromId);
@@ -1813,12 +1786,16 @@
 
       return `
       <div class="view-enter px-4 pt-5 sm:px-6 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center justify-between gap-2">
           <div>
-            <h1 class="text-xl font-extrabold tracking-tight text-[#1F1B2E]">Keuangan Istriyacu</h1>
-            <p class="text-xs text-[#6C6480]">${getMonthLabel(state.activeMonth)} · Aset, Pos Budget & Target</p>
+            <h1 class="text-xl font-extrabold tracking-tight text-[#1F1B2E]">Keuangan</h1>
+            <p class="text-xs text-[#6C6480]">Aset, Pos Budget & Target</p>
           </div>
-          ${rightBtn}
+          <div class="flex items-center rounded-full border border-[#D8CFF0] bg-white text-xs font-extrabold text-[#6A48CC]">
+            <button type="button" id="btn-prev-month" aria-label="Bulan sebelumnya" class="h-11 w-9 text-lg">‹</button>
+            <span class="whitespace-nowrap">${getMonthLabel(state.activeMonth, true)}</span>
+            <button type="button" id="btn-next-month" aria-label="Bulan berikutnya" class="h-11 w-9 text-lg">›</button>
+          </div>
         </div>
 
         <div class="grid grid-cols-3 rounded-2xl bg-white p-1.5 shadow-sm border border-[#EAE4F5]">
@@ -1827,6 +1804,7 @@
           <button type="button" data-bsub="target" class="rounded-xl py-2 text-xs font-extrabold transition cursor-pointer ${sub === 'target' ? 'bg-[#8B6CE8] text-white shadow-sm' : 'text-[#6C6480] hover:text-[#1F1B2E]'}">Target (${state.goals.length})</button>
         </div>
 
+        <div class="flex justify-end">${rightBtn}</div>
         ${bodyHtml}
       </div>`;
     }
@@ -1985,10 +1963,7 @@
             </div>
           </div>
           <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="text-xs font-bold text-[#5A4E73]">Jumlah / Satuan (opsional)</label>
-              <input id="as-unit" value="${a ? escapeHtml(a.unit || '') : ''}" placeholder="Misal: 5 gram / 10 lot" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-semibold outline-none focus:border-[#8B6CE8]" />
-            </div>
+            
             <div>
               <label class="text-xs font-bold text-[#5A4E73]">Catatan (opsional)</label>
               <input id="as-note" value="${a ? escapeHtml(a.note || '') : ''}" placeholder="Platform / tujuan" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-semibold outline-none focus:border-[#8B6CE8]" />
@@ -2020,7 +1995,7 @@
               <select id="bt-from" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-bold">
                 ${envsFor().map(e => {
                   const st = getEnvelopeStats(e.id);
-                  return `<option value="${e.id}" ${e.id === defaultFrom ? 'selected' : ''}>${e.icon} ${escapeHtml(e.name)} (${formatRp(e.isSavings ? st.effective : st.remaining, { masked: false, short: true })})</option>`;
+                  return `<option value="${e.id}" ${e.id === defaultFrom ? 'selected' : ''}>${e.icon} ${escapeHtml(e.name)} (${formatRp(st.remaining, { masked: false, short: true })})</option>`;
                 }).join('')}
               </select>
             </div>
@@ -2029,7 +2004,7 @@
               <select id="bt-to" class="mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-bold">
                 ${envsFor().map(e => {
                   const st = getEnvelopeStats(e.id);
-                  return `<option value="${e.id}" ${e.id === defaultTo ? 'selected' : ''}>${e.icon} ${escapeHtml(e.name)} (${formatRp(e.isSavings ? st.effective : st.remaining, { masked: false, short: true })})</option>`;
+                  return `<option value="${e.id}" ${e.id === defaultTo ? 'selected' : ''}>${e.icon} ${escapeHtml(e.name)} (${formatRp(st.remaining, { masked: false, short: true })})</option>`;
                 }).join('')}
               </select>
             </div>
@@ -2125,8 +2100,6 @@
       return `
         ${modalHeader(existing ? 'Edit Transaksi' : 'Catat Transaksi', 'Otomatis memperbarui saldo & pos budget')}
         <form id="form-tx" class="space-y-3.5">
-          ${!existing ? `<label class="block rounded-2xl border-2 border-dashed border-[#8B6CE8] py-2.5 text-center text-xs font-extrabold text-[#6A48CC] cursor-pointer">📷 Scan / upload struk<input id="tx-scan" type="file" accept="image/*" class="hidden" /></label><p id="scan-status" class="text-center text-xs text-[#6C6480]" role="status"></p>` : ''}
-          ${mode === 'expense' ? existing ? renderItems(existing.items) : renderScanItems(m.scan?.items) : ''}
           <div class="grid grid-cols-3 rounded-2xl bg-[#F1ECFF] p-1">
             ${[['expense','Pengeluaran','#E5486D'],['income','Pemasukan','#0E8F67'],['transfer','Transfer','#6A48CC']].map(([k, lbl, col]) => `
               <button type="button" data-tx-mode="${k}" class="rounded-xl py-2 text-xs font-extrabold transition cursor-pointer ${mode === k ? 'bg-white shadow-sm' : 'text-[#6C6480]'}" style="${mode === k ? 'color:' + col : ''}">${lbl}</button>
@@ -2138,6 +2111,8 @@
               ${[20000, 50000, 100000, 500000].map(v => `<button type="button" data-quick-amt="${v}" class="rounded-full bg-[#F1ECFF] px-2.5 py-1 text-xs font-bold text-[#6A48CC] cursor-pointer">+${v/1000}rb</button>`).join('')}
             </div>
           </div>
+          ${!existing ? `<label class="block rounded-2xl border-2 border-dashed border-[#8B6CE8] py-2.5 text-center text-xs font-extrabold text-[#6A48CC] cursor-pointer">📷 Scan / upload struk<input id="tx-scan" type="file" accept="image/*" class="hidden" /></label><p id="scan-status" class="text-center text-xs text-[#6C6480]" role="status"></p>` : ''}
+          ${mode === 'expense' ? existing ? renderItems(existing.items) : renderScanItems(m.scan?.items) : ''}
           ${mode !== 'transfer' ? `
           <div class="grid grid-cols-4 gap-2">
             ${cats.map(c => `
@@ -2150,7 +2125,7 @@
           <select id="tx-envelope" class="w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2.5 text-xs font-bold">
             ${envsFor().map(e => {
               const st = getEnvelopeStats(e.id);
-              return `<option value="${e.id}" ${e.id === defaultEnvId ? 'selected' : ''}>Pos: ${e.icon} ${escapeHtml(e.name)} (sisa ${formatRp(e.isSavings ? st.effective : st.remaining, { masked: false, short: true })})</option>`;
+              return `<option value="${e.id}" ${e.id === defaultEnvId ? 'selected' : ''}>${e.icon} ${escapeHtml(e.name)} (sisa ${formatRp(st.remaining, { masked: false, short: false })})</option>`;
             }).join('')}
           </select>` : ''}
           <div class="grid grid-cols-2 gap-3">
@@ -2213,7 +2188,7 @@
     }
 
     function modalBills() {
-      const items = state.bills.filter(b => !b.once || (b.paidMonths || []).includes(state.activeMonth) || (!b.paidMonths?.length && b.once <= state.activeMonth)).map(b => {
+      const items = state.bills.filter(b => !b.once || (b.paidMonths || []).includes(state.activeMonth) || !b.paidMonths?.length).map(b => {
         const paid = (b.paidMonths || []).includes(state.activeMonth);
         const env = state.envelopes.find(e => e.id === b.envelopeId);
         return `
@@ -2233,7 +2208,7 @@
           <div class="grid grid-cols-2 gap-2">
             <input id="bill-name" required placeholder="Nama tagihan" class="col-span-2 rounded-xl border border-[#EAE4F5] px-3 py-2 text-xs font-semibold" />
             <input id="bill-amount" type="number" min="1" required placeholder="Nominal (Rp)" class="rounded-xl border border-[#EAE4F5] px-3 py-2 text-xs font-semibold tabular-nums" />
-            <input id="bill-day" type="number" min="1" max="31" required placeholder="Jatuh tempo (tgl)" class="rounded-xl border border-[#EAE4F5] px-3 py-2 text-xs font-semibold" />
+            <input id="bill-day" type="date" required class="rounded-xl border border-[#EAE4F5] px-3 py-2 text-xs font-semibold" />
           </div>
           <label class="flex items-center gap-2 text-xs font-semibold"><input id="bill-repeat" type="checkbox" checked class="h-4 w-4" /> Rutin tiap bulan (hilangkan centang untuk sekali bayar)</label>
           <button type="submit" class="w-full rounded-full bg-[#1F1B2E] py-2 text-xs font-bold text-white cursor-pointer">Simpan Tagihan</button>
@@ -2371,8 +2346,8 @@
         <div class="flex h-48 items-stretch gap-1">${months.map((m, i) => {
           const ym = year + '-' + String(i + 1).padStart(2, '0');
           return `<button type="button" data-ex-month="${ym}" aria-label="${m.label} ${year}: ${rp(m.cost)}" class="flex min-w-0 flex-1 flex-col items-center justify-end">
-            <span class="whitespace-nowrap text-[8px] font-bold">${m.cost ? formatRp(m.cost, { short: true, masked: false }).replace('Rp', '').trim() : ''}</span>
-            <span class="w-full rounded-t-md" style="height:${m.cost / max * 80}%;background:${pick === ym ? '#6A48CC' : '#8B6CE8'}"></span>
+            <span class="whitespace-nowrap text-[8px] font-bold" style="writing-mode:vertical-rl;transform:rotate(180deg)">${m.cost ? formatRp(m.cost, { short: true, masked: false }).replace('Rp', '').trim() : ''}</span>
+            <span class="w-full rounded-t-md" style="height:${m.cost / max * 55}%;background:${pick === ym ? '#6A48CC' : '#8B6CE8'}"></span>
             <span class="mt-1 w-full border-t border-[#EAE4F5] text-[9px] text-[#6C6480]">${m.label}</span></button>`;
         }).join('')}</div>
         ${pick ? `<div class="mt-3 space-y-2">${all.filter(x => x.date.startsWith(pick)).map(x => extraRow('power', x, x.type + ' · ' + day(x.date), [x.kwh && x.kwh + ' kWh', x.note].filter(Boolean).join(' · '), rp(x.cost))).join('') || empty}</div>` : '<p class="mt-2 text-center text-[11px] text-[#6C6480]">Ketuk batang untuk edit atau hapus catatan bulan itu.</p>'}
@@ -2467,6 +2442,7 @@
     function bindViewEvents() {
       document.getElementById('btn-prev-month')?.addEventListener('click', () => { state.activeMonth = shiftMonth(state.activeMonth, -1); saveState(); render(); });
       document.getElementById('btn-next-month')?.addEventListener('click', () => { state.activeMonth = shiftMonth(state.activeMonth, 1); saveState(); render(); });
+      document.querySelectorAll('[data-htab]').forEach(el => el.addEventListener('click', () => { ui.hTab = el.dataset.htab; render(); }));
       document.querySelectorAll('[data-cal-day]').forEach(el => el.addEventListener('click', () => { ui.calDay = el.dataset.calDay; render(); }));
       document.querySelectorAll('[data-cal-shift]').forEach(el => el.addEventListener('click', () => {
         const n = Number(el.dataset.calShift);
@@ -2555,10 +2531,10 @@
         const obj = {
           id: id || uid('a'),
           kind: document.getElementById('as-kind').value,
-          name: document.getElementById('as-name').value.trim(),
+          name: document.getElementById('as-name').value.trim() || document.getElementById('as-symbol').value.trim().toUpperCase(),
           value: val,
           cost: costRaw !== '' ? Number(costRaw) : val,
-          unit: document.getElementById('as-unit').value.trim(),
+          unit: Number(document.getElementById('as-qty').value) > 0 && UNIT[document.getElementById('as-kind').value] ? nf(document.getElementById('as-qty').value) + ' ' + UNIT[document.getElementById('as-kind').value] : (state.assets.find(x => x.id === ui.modal?.assetId)?.unit || ''),
           note: document.getElementById('as-note').value.trim(),
           symbol: document.getElementById('as-symbol').value.trim().toUpperCase(),
           qty: Number(document.getElementById('as-qty').value) || 0,
@@ -2687,9 +2663,7 @@
       document.querySelectorAll('[data-quick-amt]').forEach(btn => btn.addEventListener('click', () => {
         const inp = document.getElementById('tx-amount'); inp.value = (Number(inp.value) || 0) + Number(btn.dataset.quickAmt);
       }));
-      document.querySelectorAll('[data-item]').forEach(el => el.addEventListener('input', () => {
-        ui.modal.scan.items[el.dataset.item][el.dataset.key] = el.dataset.key === 'price' ? Number(el.value) || 0 : el.value;
-      }));
+      bindScanItems();
       document.getElementById('tx-scan')?.addEventListener('change', (e) => { if (e.target.files[0]) scanReceipt(e.target.files[0]); });
       document.getElementById('form-tx')?.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -2701,13 +2675,13 @@
         const envelopeId = type === 'expense' ? document.getElementById('tx-envelope')?.value : undefined;
         const date = document.getElementById('tx-date').value;
         const note = document.getElementById('tx-note').value.trim();
-        const category = type === 'transfer' ? 'transfer' : document.getElementById('tx-cat').value;
+        let category = type === 'transfer' ? 'transfer' : document.getElementById('tx-cat').value;
         if (!amount || amount <= 0) return showToast('Nominal harus lebih dari 0', 'error');
         if (type === 'transfer' && walletId === toWalletId) return showToast('Pilih dompet tujuan berbeda', 'error');
         const txObj = { id: id || uid('tx'), type, amount, category, walletId, date, note };
         if (type === 'transfer') txObj.toWalletId = toWalletId;
         if (type === 'expense' && envelopeId) txObj.envelopeId = envelopeId;
-        const items = id ? state.transactions.find(t => t.id === id)?.items : ui.modal?.scan?.items?.filter(i => i.name.trim());
+        const items = id ? state.transactions.find(t => t.id === id)?.items : ui.modal?.scan?.items?.filter(i => i.name.trim() || i.price > 0).map(i => ({ ...i, name: i.name.trim() || 'Item' }));
         if (type === 'expense' && items?.length) txObj.items = items;
         if (id) {
           const idx = state.transactions.findIndex(t => t.id === id);
@@ -2765,7 +2739,7 @@
         const item = form && editing && state[key].find(x => x.id === editing);
         if (!item) return;
         const set = (id, v) => { document.getElementById(id).value = v; };
-        if (kind === 'bill') { set('bill-name', item.name); set('bill-amount', item.amount); set('bill-day', item.dueDay); document.getElementById('bill-repeat').checked = !item.once; }
+        if (kind === 'bill') { set('bill-name', item.name); set('bill-amount', item.amount); const ym = item.once || state.activeMonth, last = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(); set('bill-day', ym + '-' + String(Math.min(item.dueDay, last)).padStart(2, '0')); document.getElementById('bill-repeat').checked = !item.once; }
         else { set('debt-kind', item.kind); set('debt-due', item.dueDate); set('debt-person', item.person); set('debt-amount', item.amount); }
         form.querySelector('p').textContent = 'Edit catatan';
         form.querySelector('[type=submit]').textContent = 'Simpan Perubahan';
@@ -2791,15 +2765,15 @@
         e.preventDefault();
         const oldBill = state.bills.find(x => x.id === ui.modal?.editId);
         if (oldBill) {
-          Object.assign(oldBill, { name: document.getElementById('bill-name').value.trim(), amount: Number(document.getElementById('bill-amount').value), dueDay: Math.min(31, Math.max(1, Number(document.getElementById('bill-day').value))) });
-          oldBill.once = document.getElementById('bill-repeat').checked ? null : (oldBill.once || state.activeMonth);
+          Object.assign(oldBill, { name: document.getElementById('bill-name').value.trim(), amount: Number(document.getElementById('bill-amount').value), dueDay: Number(document.getElementById('bill-day').value.slice(8)) });
+          oldBill.once = document.getElementById('bill-repeat').checked ? null : document.getElementById('bill-day').value.slice(0, 7);
           ui.modal.editId = null; saveState(); showToast('Tagihan diperbarui'); render(); return;
         }
         state.bills.push({
-          once: document.getElementById('bill-repeat').checked ? null : state.activeMonth,
+          once: document.getElementById('bill-repeat').checked ? null : document.getElementById('bill-day').value.slice(0, 7),
           id: uid('b'), name: document.getElementById('bill-name').value.trim(),
           amount: Number(document.getElementById('bill-amount').value),
-          dueDay: Math.min(31, Math.max(1, Number(document.getElementById('bill-day').value))),
+          dueDay: Number(document.getElementById('bill-day').value.slice(8)),
           category: 'tagihan', envelopeId: 'rumah', walletId: state.wallets[0].id, paidMonths: []
         });
         saveState(); showToast('Tagihan ditambahkan'); render();
@@ -2929,7 +2903,7 @@
       } catch (e) {}
     }
 
-    function openApp() { document.getElementById('auth').hidden = true; ui.view = 'home'; render(); syncRates(); }
+    function openApp() { document.getElementById('auth').hidden = true; ui.view = 'home'; state.activeMonth = todayISO().slice(0, 7); render(); syncRates(); }
 
     async function logout() {
       if (user) {
@@ -2996,7 +2970,212 @@
       if (data.session && !recovering) enterUser(data.session.user);
     }
 
+    // ====== KOLOM ISIAN: judul, pemisah ribuan, urutan form Catat ======
+    const MONEY = '#tx-amount,#as-value,#as-cost,#bt-amount,#ee-amount,#ne-amount,#sg-amount,#ng-target,#ng-saved,#bill-amount,#debt-amount,#w-open,[data-split-env],[data-key="price"],#ex-form [name="cost"],#ex-form [name="limit"]';
+    const LABELS = { 'au-email': 'Email', 'au-pass': 'Password', 'tx-amount': 'Nominal (Rp)', 'tx-envelope': 'Pos budget', 'tx-wallet': 'Dompet', 'tx-date': 'Tanggal', 'tx-note': 'Catatan (opsional)',
+      'bill-name': 'Nama tagihan', 'bill-amount': 'Nominal (Rp)', 'bill-day': 'Tanggal jatuh tempo', 'debt-kind': 'Jenis', 'debt-due': 'Jatuh tempo', 'debt-person': 'Nama orang', 'debt-amount': 'Nominal (Rp)',
+      'ne-name': 'Nama pos', 'ne-amount': 'Alokasi (Rp)', 'ne-icon': 'Kategori', 'ng-name': 'Nama target', 'ng-target': 'Target dana (Rp)', 'ng-saved': 'Dana awal (Rp)', 'ng-deadline': 'Target bulan',
+      'w-name': 'Nama dompet', 'w-type': 'Jenis dompet', 'w-open': 'Saldo awal (Rp)', 'sg-amount': 'Nominal (Rp)' };
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    const ribuan = v => { const d = String(v ?? '').split('.').join('').replace(/\D/g, '').replace(/^0+(?=\d)/, ''); return d.replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
+
+    function moneyInput(el) {
+      const start = native.get.call(el);
+      el.type = 'text';
+      el.inputMode = 'numeric';
+      Object.defineProperty(el, 'value', {
+        get() { return native.get.call(el).split('.').join(''); },
+        set(v) { native.set.call(el, ribuan(v === '' || v == null ? '' : Math.round(Number(v)))); },
+      });
+      el.value = start;
+      const check = () => el.setCustomValidity(el.getAttribute('min') === '1' && el.value !== '' && !(Number(el.value) > 0) ? 'Isi nominal lebih dari 0' : '');
+      el.addEventListener('input', () => { native.set.call(el, ribuan(native.get.call(el))); check(); });
+      el.form?.addEventListener('formdata', e => { if (el.name) e.formData.set(el.name, el.value); });
+    }
+
+    // Kategori pengeluaran mengikuti pos budget yang dipilih
+    function categoryForEnv(envId, current) {
+      if (CATEGORIES[current]?.type === 'expense' && CATEGORIES[current].defaultEnv === envId) return current;
+      const name = state.envelopes.find(e => e.id === envId)?.name || '';
+      const rules = [[/jajan|makan/i, 'makan'], [/listrik|tagihan/i, 'tagihan'], [/transport|kendaraan/i, 'transport'], [/sehat/i, 'kesehatan'], [/hibur/i, 'hiburan'], [/belanja/i, 'belanja'], [/rumah/i, 'rumah_ex']];
+      return rules.find(([re]) => re.test(name))?.[1] || 'lainnya_ex';
+    }
+
+    function simplifyForms() {
+      const env = document.getElementById('tx-envelope');
+      const cats = document.querySelector('#form-tx [data-pick-cat]')?.parentElement;
+      const add = document.getElementById('item-add');
+      if (add && !add.dataset.slim && !add.parentElement.querySelector('[data-item]')) {
+        add.dataset.slim = '1';
+        add.textContent = '+ Rincian item';
+        add.className = 'min-h-[44px] w-full text-xs font-extrabold text-[#6A48CC]';
+        add.parentElement.className = '';
+      }
+      const kind = document.getElementById('as-kind'), symbol = document.getElementById('as-symbol'), name = document.getElementById('as-name'), note = document.getElementById('as-note');
+      if (!kind || kind.dataset.simple) return;
+      kind.dataset.simple = '1';
+      const grid = symbol.closest('.grid');
+      (name.closest('label')?.parentElement || name.parentElement).before(grid);
+      const sg = document.getElementById('as-suggest');
+      grid.after(sg);
+      const sync = () => {
+        const coded = !!SUGGEST[kind.value];
+        grid.style.display = sg.style.display = coded ? '' : 'none';
+        const hit = (SUGGEST[kind.value] || []).find(([c]) => c.toLowerCase() === symbol.value.trim().toLowerCase());
+        if (hit && (!name.value || name.dataset.auto)) { name.value = hit[1]; name.dataset.auto = '1'; }
+        name.required = !(coded && symbol.value.trim());
+        name.placeholder = coded ? 'Terisi otomatis dari kode' : 'Nama aset';
+      };
+      symbol.addEventListener('input', sync);
+      kind.addEventListener('change', sync);
+      name.addEventListener('input', () => { delete name.dataset.auto; });
+      sync();
+      const more = document.createElement('details');
+      more.open = !!note.value;
+      more.innerHTML = '<summary class="min-h-[44px] cursor-pointer py-3 text-xs font-extrabold text-[#6A48CC]">Lainnya (catatan)</summary>';
+      const holder = note.parentElement.querySelectorAll('input').length === 1 ? note.parentElement : note;
+      holder.before(more);
+      more.append(holder);
+    }
+
+    function enhanceFields() {
+      document.querySelectorAll(MONEY).forEach(el => { if (!el.dataset.money) { el.dataset.money = '1'; moneyInput(el); } });
+      Object.entries(LABELS).forEach(([id, text]) => {
+        const el = document.getElementById(id);
+        if (!el || el.dataset.labeled) return;
+        el.dataset.labeled = '1';
+        const prev = el.previousElementSibling;
+        if (el.closest('label') || (prev?.tagName === 'LABEL' && !prev.querySelector('input, select'))) return;
+        const wrap = document.createElement('label');
+        wrap.className = 'block min-w-0 flex-1 text-left text-xs font-bold text-[#5A4E73]';
+        const title = document.createElement('span');
+        title.className = 'mb-1 block';
+        title.textContent = text;
+        el.classList.add('w-full');
+        el.before(wrap);
+        wrap.append(title, el);
+      });
+      // Catat: jenis → nominal → scan → kategori → pos & dompet → tanggal & catatan
+      const scan = document.getElementById('tx-scan')?.closest('label');
+      const cats = document.querySelector('#form-tx [data-pick-cat]')?.parentElement;
+      if (scan && cats && !scan.dataset.moved) {
+        scan.dataset.moved = '1';
+        scan.className = 'mb-3 block min-h-[44px] rounded-xl border border-dashed border-[#8B6CE8] py-3 text-center text-xs font-extrabold text-[#6A48CC] cursor-pointer';
+        const amount = document.getElementById('tx-amount');
+        const slot = amount.closest('label') || amount;
+        [scan, document.getElementById('scan-status')].forEach(x => x && slot.before(x));
+        const box = document.getElementById('scan-box');
+        if (box) cats.before(box);
+      }
+      simplifyForms();
+    }
+    new MutationObserver(enhanceFields).observe(document.body, { childList: true, subtree: true });
+
+    enhanceFields();
     boot();
+    // ====== PERBAIKAN TAMPILAN ======
+    // Tekan lama kartu lalu seret untuk mengurutkan
+    function addMoveButtons(selector, attr, key, root = document) {
+      root.querySelectorAll(selector).forEach(el => {
+        const card = el.closest('.soft-card, div.rounded-2xl');
+        if (!card || card.dataset.dragId) return;
+        const id = el.getAttribute(attr);
+        card.dataset.dragId = id; card.dataset.dragKey = key;
+        card.style.userSelect = card.style.webkitUserSelect = 'none';
+        let timer, on = false, x0 = 0, y0 = 0, target = null;
+        const mark = t => { if (target) target.style.outline = ''; target = t; if (t) t.style.outline = '2px dashed #6A48CC'; };
+        const stop = () => { clearTimeout(timer); mark(null); card.style.transform = card.style.opacity = card.style.zIndex = card.style.position = ''; };
+        card.addEventListener('contextmenu', e => e.preventDefault());
+        card.addEventListener('pointerdown', e => {
+          x0 = e.clientX; y0 = e.clientY;
+          timer = setTimeout(() => { on = true; card.style.opacity = '.85'; card.style.position = 'relative'; card.style.zIndex = 30; navigator.vibrate?.(30); try { card.setPointerCapture(e.pointerId); } catch (_) {} }, 350);
+        });
+        card.addEventListener('touchmove', e => { if (on) e.preventDefault(); }, { passive: false });
+        card.addEventListener('pointermove', e => {
+          if (!on) { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 8) clearTimeout(timer); return; }
+          card.style.transform = `translateY(${e.clientY - y0}px)`;
+          mark(document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest('[data-drag-id]')).find(n => n && n !== card && n.dataset.dragKey === key) || null);
+        });
+        card.addEventListener('pointercancel', () => { on = false; stop(); });
+        card.addEventListener('pointerup', () => {
+          clearTimeout(timer);
+          if (!on) return;
+          const to = target?.dataset.dragId;
+          stop();
+          setTimeout(() => { on = false; if (!to) return; const list = state[key], a = list.findIndex(v => v.id === id), b = list.findIndex(v => v.id === to); const [m] = list.splice(a, 1); list.splice(b, 0, m); saveState(); render(); }, 0);
+        });
+        card.addEventListener('click', e => { if (on) { e.stopPropagation(); e.preventDefault(); } }, true);
+      });
+    }
+
+    const ICONS = { '🐷': 'PiggyBank', '🛍': 'ShoppingBag', '🏠': 'House', '🍜': 'Utensils', '🛵': 'Bike', '🧾': 'Receipt', '🎬': 'Clapperboard', '💊': 'Pill', '📦': 'Package', '💵': 'Banknote', '🪙': 'Coins', '💱': 'ArrowLeftRight', '📜': 'ScrollText', '📈': 'TrendingUp', '💧': 'Droplet', '💎': 'Gem', '🤝': 'Handshake', '⬇': 'Download', '💾': 'Save', '🔄': 'RotateCcw', '📷': 'Camera', '🔧': 'Wrench', '⚡': 'Zap', '✈': 'Plane', '📊': 'ChartColumn', '💼': 'Briefcase', '🩺': 'Stethoscope', '🎯': 'Target', '👨': 'Users', '🚗': 'Car', '✨': 'Sparkles', '⚠': 'TriangleAlert' };
+    const ICON_RE = new RegExp('(' + Object.keys(ICONS).join('|') + ')\\uFE0F?', 'gu');
+
+    function useIcons() {
+      if (!window.lucide) return;
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) {
+        const n = walker.currentNode;
+        if (!n.parentElement.closest('script,style,option,select,textarea,svg') && n.nodeValue.search(ICON_RE) >= 0) nodes.push(n);
+      }
+      nodes.forEach(n => {
+        const frag = document.createDocumentFragment();
+        n.nodeValue.split(ICON_RE).forEach((part, i) => {
+          const icon = i % 2 && lucide.icons[ICONS[part]];
+          if (!icon) return frag.append(part);
+          const svg = lucide.createElement(icon);
+          svg.setAttribute('aria-hidden', 'true');
+          svg.style.cssText = 'display:inline-block;width:1.15em;height:1.15em;vertical-align:-0.2em;color:#6A48CC';
+          frag.append(svg);
+        });
+        n.replaceWith(frag);
+      });
+    }
+
+    // Angka ditampilkan lengkap; ukuran huruf diperkecil kalau tidak muat
+    function fitNumbers() {
+      document.querySelectorAll('body span, body p, body b, body h1, body h2, body div').forEach(el => {
+        if (el.children.length || !/\d\.\d{3}/.test(el.textContent) || !el.offsetParent) return;
+        const box = el.parentElement;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        const over = () => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 || el.getBoundingClientRect().right > box.getBoundingClientRect().right + 1 || box.scrollWidth > box.clientWidth + 1;
+        if (el.textContent.length < 18) el.style.whiteSpace = 'nowrap';
+        while (size > 7 && over()) el.style.setProperty('font-size', (size -= 0.5) + 'px', 'important');
+      });
+    }
+
+    function extras() {
+      const view = document.querySelector('.view-enter');
+      if (!view) return;
+      const minus = state.wallets.filter(w => getWalletBalance(w.id) < 0);
+      if (minus.length && (ui.view === 'home' || ui.view === 'profile') && !view.querySelector('#neg-warn')) {
+        const box = document.createElement('div');
+        box.id = 'neg-warn';
+        box.setAttribute('role', 'alert');
+        box.className = 'rounded-2xl bg-[#FDECF1] p-3 text-xs font-bold text-[#9F1239]';
+        box.textContent = '⚠️ Saldo minus: ' + minus.map(w => w.name + ' ' + formatRp(getWalletBalance(w.id))).join(', ') + '. Cek saldo awal atau catatan transaksinya.';
+        (ui.view === 'home' ? view.children[1].children[0] : view.children[0]).after(box);
+      }
+      if (ui.view === 'profile' && !view.querySelector('.grp')) {
+        [['Portofolio', 'Pintasan keuangan'], ['Export', 'Data']].forEach(([find, title]) => {
+          const row = [...view.querySelectorAll('button')].find(b => b.textContent.includes(find));
+          if (!row) return;
+          const h = document.createElement('p');
+          h.className = 'grp px-4 pt-3 pb-1 text-xs font-extrabold text-[#6C6480]';
+          h.textContent = title;
+          row.before(h);
+        });
+      }
+    }
+
+    const watcher = new MutationObserver(() => {
+      watcher.disconnect();
+      try { extras(); useIcons(); fitNumbers(); }
+      finally { watcher.observe(document.body, { childList: true, subtree: true }); }
+    });
+    watcher.observe(document.body, { childList: true, subtree: true });
+
   </script>
 </body>
 </html>
