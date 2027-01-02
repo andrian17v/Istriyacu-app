@@ -225,6 +225,8 @@
     [data-htab], [data-hfilter] { min-height: 38px !important; }
     [data-pick-cat] { padding: 6px 2px !important; }
     #btn-open-add { height: 48px !important; min-width: 66px !important; }
+      .stat-v { font-weight: 700 !important; font-size: 13px !important; }
+    .stat-l { font-weight: 700 !important; }
   </style>
 </head>
 <body class="min-h-screen bg-[#F6F3FB] text-[#1F1B2E]">
@@ -700,6 +702,9 @@
           if (tx.toWalletId === walletId) bal += amt;
         }
       }
+      for (const bt of state.budgetTransfers || []) {
+        if (bt.assetId && bt.walletId === walletId) bal -= Number(bt.dValue) || 0;
+      }
       return bal;
     }
 
@@ -723,7 +728,7 @@
       const pnlPct = totalCost > 0 ? ((pnl / totalCost) * 100) : 0;
       const activePayable = state.debts.filter(d => d.kind === 'payable' && !d.settled).reduce((s, d) => s + (Number(d.amount) || 0), 0);
       const rolled = Object.values(state.savingsRolled || {}).reduce((a, b) => a + b, 0);
-      const netWorth = getTotalWallets() + totalValue - activePayable - Math.min(rolled, Math.max(0, getTotalWallets()));
+      const netWorth = getTotalWallets() + totalValue - activePayable - Math.min(Math.max(0, rolled), Math.max(0, getTotalWallets()));
       // Average monthly spending budget for emergency runway calculation
       const avgMonthlyNeed = Math.max(1000000, envsFor().filter(e => !e.isSavings).reduce((s, e) => s + (Number(e.defaultAlloc) || 0), 0));
       const emergencyMonths = liquidValue / avgMonthlyNeed;
@@ -749,7 +754,7 @@
       const spendingSpent = spendingEnvs.reduce((s, e) => s + e.spent, 0);
       const totalAllocated = envRows.reduce((s, e) => s + e.base, 0);
       const totalBudgetTransfers = (state.budgetTransfers || []).filter(bt => bt.month === ym);
-      const pulledFromSavings = savingsEnv ? savingsEnv.outAmt : 0;
+      const pulledFromSavings = savingsEnv ? savingsEnv.outAmt - (state.budgetTransfers || []).filter(bt => bt.month === ym && bt.assetId && bt.fromId === savingsEnv.id).reduce((t, bt) => t + bt.amount, 0) : 0;
       const totalGoalsSaved = state.goals.reduce((a, g) => a + (Number(g.saved) || 0), 0);
       return {
         income, expense, net: income - expense, byCategory, txs,
@@ -1248,6 +1253,103 @@
       </section>`;
     }
 
+    // ====== CAIRKAN ASET KE POS BUDGET & SETOR POS TABUNGAN KE ASET ======
+    const isSavingEnv = e => e.id === 'tabungan' || e.icon === '🐷';
+
+    function modalMove(m) {
+      const setor = m.mode === 'setor';
+      const cls = 'mt-1 w-full rounded-xl border border-[#EAE4F5] bg-[#FAF8FF] px-3 py-2 text-sm';
+      const envs = envsFor().filter(e => !setor || isSavingEnv(e));
+      const assets = state.assets.filter(a => setor || Number(a.value) > 0);
+      const envOpt = envs.map(e => `<option value="${e.id}" ${m.envId === e.id ? 'selected' : ''}>${escapeHtml(e.name)} (sisa ${formatRp(getEnvelopeStats(e.id).remaining, { masked: false })})</option>`).join('');
+      const assetOpt = assets.map(a => `<option value="${a.id}" ${m.assetId === a.id ? 'selected' : ''}>${escapeHtml((a.symbol ? a.symbol + ' · ' : '') + a.name)} (${formatRp(a.value, { masked: false })})</option>`).join('');
+      const field = (label, inner) => `<label class="block text-xs font-bold">${label}${inner}</label>`;
+      const envField = field(setor ? 'Dari pos tabungan' : 'Masuk ke pos budget', `<select id="mv-env" class="${cls}">${envOpt}</select>`);
+      const assetField = field(setor ? 'Ke tabungan &amp; aset' : 'Dari aset', `<select id="mv-asset" class="${cls}">${assetOpt}</select>`);
+      return `${modalHeader(setor ? 'Setor ke Tabungan & Aset' : 'Cairkan Aset', getMonthLabel(state.activeMonth))}
+        ${assets.length && envs.length ? `<form id="form-move" class="space-y-3">
+          ${setor ? envField + assetField : assetField + envField}
+          ${field('Nominal (Rp)', `<input id="mv-amount" type="number" min="1" step="any" required class="${cls}" />`)}
+          <div id="mv-unit-box">${field('Jumlah unit ' + (setor ? 'yang dibeli' : 'yang dijual') + ' (opsional)', `<input id="mv-unit" type="number" min="0" step="any" placeholder="Diperkirakan otomatis" class="${cls}" />`)}</div>
+          ${field(setor ? 'Uang diambil dari dompet' : 'Uang masuk ke dompet', `<select id="mv-wallet" class="${cls}">${state.wallets.map(w => `<option value="${w.id}">${escapeHtml(w.name)}</option>`).join('')}</select>`)}
+          <p id="mv-msg" class="text-xs font-bold text-[#D6335C]" role="alert"></p>
+          <button type="submit" class="w-full rounded-full bg-[#8B6CE8] py-3 text-sm font-bold text-white">${setor ? 'Setor' : 'Cairkan'}</button>
+        </form>` : `<p class="py-4 text-center text-xs text-[#6C6480]">${assets.length ? 'Belum ada pos tabungan di bulan ini.' : 'Belum ada aset.'}</p>`}`;
+    }
+
+    function applyMove(bt, sign) {
+      const a = state.assets.find(x => x.id === bt.assetId);
+      if (a) {
+        a.value = Math.max(0, Math.round(Number(a.value) + sign * bt.dValue));
+        a.cost = Math.max(0, Math.round(Number(a.cost || 0) + sign * bt.dCost));
+        if (bt.dQty) a.qty = Math.max(0, +(Number(a.qty) + sign * bt.dQty).toFixed(8));
+        if (bt.dUsd) a.usd = Math.max(0, +(Number(a.usd) + sign * bt.dUsd).toFixed(2));
+        addHistory(a, sign * bt.dValue, sign < 0 ? 'Pindah dana dibatalkan' : (bt.dValue < 0 ? 'Dicairkan ke pos budget' : 'Setoran dari pos tabungan'));
+      }
+    }
+
+    function bindMove() {
+      const form = document.getElementById('form-move');
+      if (!form) return;
+      const setor = ui.modal.mode === 'setor';
+      const pick = () => state.assets.find(a => a.id === document.getElementById('mv-asset').value);
+      const sync = () => {
+        const a = pick();
+        document.getElementById('mv-unit-box').hidden = !(a.qty > 0);
+        // Cash dari Sisa Budget masih tercatat di dompet, jadi saldo dompet tidak ikut berubah
+        document.getElementById('mv-wallet').parentElement.hidden = a.id === 'tabungan_auto';
+      };
+      document.getElementById('mv-asset').addEventListener('change', sync);
+      sync();
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        const a = pick(), env = state.envelopes.find(x => x.id === document.getElementById('mv-env').value);
+        const amt = Math.round(Number(document.getElementById('mv-amount').value) || 0);
+        const limit = setor ? getEnvelopeStats(env.id).remaining : Number(a.value);
+        const say = t => { document.getElementById('mv-msg').textContent = t; };
+        if (amt <= 0) return say('Isi nominalnya dulu.');
+        if (amt > limit) return say('Melebihi dana yang tersedia: ' + formatRp(Math.max(0, limit), { masked: false }));
+        const value = Number(a.value), sign = setor ? 1 : -1, share = value > 0 ? amt / value : 0;
+        const typed = Number(document.getElementById('mv-unit').value) || 0;
+        const qty = a.qty > 0 ? (typed || a.qty * share) : 0;
+        if (!setor && qty > a.qty) return say('Jumlah unit melebihi yang dimiliki.');
+        const virtual = a.id === 'tabungan_auto';
+        const bt = {
+          id: uid('bt'), month: state.activeMonth, date: todayISO(), amount: amt,
+          fromId: setor ? env.id : 'aset:' + a.id, toId: setor ? 'aset:' + a.id : env.id,
+          assetId: a.id, assetName: a.name, note: setor ? 'Setor ke aset' : 'Cairkan aset',
+          walletId: virtual ? null : document.getElementById('mv-wallet').value,
+          dValue: sign * amt,
+          dCost: setor ? amt : -Math.round(Number(a.cost || value) * share),
+          dQty: sign * qty,
+          dUsd: a.kind === 'stock_us' && a.usd > 0 ? sign * (state.usdRate ? amt / state.usdRate : a.usd * share) : 0,
+        };
+        if (!a.cost) a.cost = value;
+        applyMove(bt, 1);
+        if (virtual) (state.savingsRolled ||= {})['pindah|' + bt.id] = bt.dValue;
+        state.budgetTransfers.push(bt);
+        saveState(); closeModal(); render();
+        showToast(setor ? 'Dana masuk ke aset' : 'Aset dicairkan ke pos budget');
+      });
+    }
+
+    function addMoveEntries() {
+      const open = (mode, extra) => openModal({ type: 'move', mode, ...extra });
+      const button = (text, onClick, cls) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = text; b.className = cls;
+        b.addEventListener('click', onClick);
+        return b;
+      };
+      const wide = 'mt-2 w-full rounded-full bg-[#F1ECFF] py-2 text-xs font-bold text-[#6A48CC] min-h-[38px]';
+      document.querySelectorAll('[data-edit-env]').forEach(el => {
+        const env = state.envelopes.find(x => x.id === el.dataset.editEnv), card = el.closest('.soft-card');
+        if (env && card && isSavingEnv(env)) card.append(button('Setor ke Tabungan & Aset', () => open('setor', { envId: env.id }), wide));
+      });
+      const add = document.querySelector('.view-enter [data-modal="new-asset"]');
+      if (ui.view === 'budget' && ui.budgetSubTab === 'aset' && add) add.before(button('Cairkan', () => open('cair'), 'mr-2 rounded-full border border-[#8B6CE8] px-4 py-2 text-xs font-bold text-[#6A48CC]'));
+    }
+
     function renderHome() {
       const s = getMonthSummary();
       const pf = getPortfolioStats();
@@ -1307,26 +1409,26 @@
           <section class="grid grid-cols-3 gap-2.5 sm:gap-4">
             <button type="button" data-action="go-income" class="soft-card soft-card-hover flex flex-col items-center px-2 pt-3 pb-3 text-center cursor-pointer">
               <div class="mb-1">${ICONS_3D.income}</div>
-              <span class="rounded-full bg-[#E6F7F1] px-2 py-0.5 text-[12px] font-extrabold text-[#0E8F67] tabular-nums max-w-full truncate">
+              <span class="rounded-full bg-[#E6F7F1] stat-v px-2 py-0.5 text-[12px] font-extrabold text-[#0E8F67] tabular-nums max-w-full truncate">
                 ${state.hideBalance ? '••••' : formatRp(s.income, { short: true })}
               </span>
-              <span class="mt-1 text-xs sm:text-[13px] font-bold text-[#1F1B2E]">Pemasukan</span>
+              <span class="stat-l mt-1 text-xs sm:text-[13px] font-bold text-[#1F1B2E]">Pemasukan</span>
             </button>
 
             <button type="button" data-action="go-expense" class="soft-card soft-card-hover flex flex-col items-center px-2 pt-3 pb-3 text-center cursor-pointer">
               <div class="mb-1">${ICONS_3D.expense}</div>
-              <span class="rounded-full bg-[#FDECF1] px-2 py-0.5 text-[12px] font-extrabold text-[#D6335C] tabular-nums max-w-full truncate">
+              <span class="rounded-full bg-[#FDECF1] stat-v px-2 py-0.5 text-[12px] font-extrabold text-[#D6335C] tabular-nums max-w-full truncate">
                 ${state.hideBalance ? '••••' : formatRp(s.expense, { short: true })}
               </span>
-              <span class="mt-1 text-xs sm:text-[13px] font-bold text-[#1F1B2E]">Pengeluaran</span>
+              <span class="stat-l mt-1 text-xs sm:text-[13px] font-bold text-[#1F1B2E]">Pengeluaran</span>
             </button>
 
             <button type="button" data-action="go-assets" class="soft-card soft-card-hover flex flex-col items-center px-2 pt-3 pb-3 text-center cursor-pointer">
               <div class="mb-1">${ICONS_3D.assets}</div>
-              <span class="rounded-full bg-[#F1ECFF] px-2 py-0.5 text-[12px] font-extrabold text-[#6A48CC] tabular-nums max-w-full truncate">
+              <span class="rounded-full bg-[#F1ECFF] stat-v px-2 py-0.5 text-[12px] font-extrabold text-[#6A48CC] tabular-nums max-w-full truncate">
                 ${state.hideBalance ? '••••' : formatRp(pf.totalValue, { short: true })}
               </span>
-              <span class="mt-1 text-xs sm:text-[13px] font-bold text-[#1F1B2E]">Tabungan & Aset</span>
+              <span class="stat-l mt-1 text-xs sm:text-[13px] font-bold text-[#1F1B2E]">Tabungan & Aset</span>
             </button>
           </section>
 
@@ -1378,7 +1480,7 @@
                       : `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`}
                   </button>
                 </div>
-                <p class="mt-0.5 text-xl sm:text-2xl font-extrabold tracking-tight text-[#1F1B2E] tabular-nums">${formatRp(pf.netWorth)}</p>
+                <p style="font-size:1.35rem" class="mt-0.5 text-xl sm:text-2xl font-extrabold tracking-tight text-[#1F1B2E] tabular-nums">${formatRp(pf.netWorth)}</p>
                 <p class="text-xs font-medium text-[#6C6480] tabular-nums">
                   Dompet ${state.hideBalance ? '••••' : formatRp(totalWallets, { short: true })} · Aset ${state.hideBalance ? '••••' : formatRp(pf.totalValue, { short: true })}${pf.activePayable > 0 ? ` · Utang -${state.hideBalance ? '••••' : formatRp(pf.activePayable, { short: true })}` : ''}
                 </p>
@@ -1722,7 +1824,7 @@
                   <div class="flex items-center gap-3 min-w-0">
                     <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F1ECFF] text-sm font-bold text-[#6A48CC]">⇄</div>
                     <div class="min-w-0">
-                      <p class="truncate text-[13px] font-bold text-[#1F1B2E]">${escapeHtml(fromE?.name || bt.fromId)} → ${escapeHtml(toE?.name || bt.toId)}</p>
+                      <p class="truncate text-[13px] font-bold text-[#1F1B2E]">${escapeHtml(fromE?.name || bt.assetName || bt.fromId)} → ${escapeHtml(toE?.name || bt.assetName || bt.toId)}</p>
                       <p class="truncate text-xs text-[#6C6480]">${escapeHtml(bt.note || 'Transfer antar pos')} · ${formatDateID(bt.date)}</p>
                     </div>
                   </div>
@@ -1897,6 +1999,7 @@
         case 'tx': content = modalTxForm(ui.modal); break;
         case 'new-asset': content = modalAssetForm(null, ui.modal.kind); break;
         case 'edit-asset': content = modalAssetForm(ui.modal.assetId); break;
+        case 'move': content = modalMove(ui.modal); break;
         case 'budget-transfer': content = modalBudgetTransfer(ui.modal); break;
         case 'split-salary': content = modalSplitSalary(); break;
         case 'edit-env': content = modalEditEnv(ui.modal.envId); break;
@@ -2346,7 +2449,7 @@
         <div class="flex h-48 items-stretch gap-1">${months.map((m, i) => {
           const ym = year + '-' + String(i + 1).padStart(2, '0');
           return `<button type="button" data-ex-month="${ym}" aria-label="${m.label} ${year}: ${rp(m.cost)}" class="flex min-w-0 flex-1 flex-col items-center justify-end">
-            <span class="whitespace-nowrap text-[8px] font-bold" style="writing-mode:vertical-rl;transform:rotate(180deg)">${m.cost ? formatRp(m.cost, { short: true, masked: false }).replace('Rp', '').trim() : ''}</span>
+            <span class="whitespace-nowrap font-semibold tracking-tighter" style="font-size:9px!important">${!m.cost ? '' : state.hideBalance ? '••' : m.cost >= 1e6 ? (m.cost / 1e6).toFixed(1).replace('.', ',') + 'jt' : Math.round(m.cost / 1e3) + 'rb'}</span>
             <span class="w-full rounded-t-md" style="height:${m.cost / max * 55}%;background:${pick === ym ? '#6A48CC' : '#8B6CE8'}"></span>
             <span class="mt-1 w-full border-t border-[#EAE4F5] text-[9px] text-[#6C6480]">${m.label}</span></button>`;
         }).join('')}</div>
@@ -2455,6 +2558,7 @@
       document.querySelectorAll('[data-edit-tx]').forEach(el => el.addEventListener('click', () => openModal({ type: 'tx', txId: el.dataset.editTx })));
       document.querySelectorAll('[data-edit-asset]').forEach(el => el.addEventListener('click', () => openModal({ type: 'edit-asset', assetId: el.dataset.editAsset })));
       addEnvelopeHistory();
+      addMoveEntries();
       addMoveButtons('[data-edit-env]', 'data-edit-env', 'envelopes');
       addMoveButtons('[data-edit-asset]', 'data-edit-asset', 'assets');
       document.querySelectorAll('[data-edit-env]').forEach(el => el.addEventListener('click', () => openModal({ type: 'edit-env', envId: el.dataset.editEnv })));
@@ -2472,6 +2576,8 @@
         });
       });
       document.querySelectorAll('[data-del-bt]').forEach(el => el.addEventListener('click', () => {
+        const gone = state.budgetTransfers.find(x => x.id === el.dataset.delBt);
+        if (gone?.assetId) { applyMove(gone, -1); delete state.savingsRolled?.['pindah|' + gone.id]; }
         state.budgetTransfers = state.budgetTransfers.filter(x => x.id !== el.dataset.delBt);
         saveState(); showToast('Transfer budget dibatalkan', 'info'); render();
       }));
@@ -2575,6 +2681,12 @@
       showSuggest(); syncForexForm();
       if (ui.modal?.type === 'class') bindClass(ui.modal.kind);
       bindExtra();
+      if (ui.modal?.type === 'move') bindMove();
+      if (ui.modal?.type === 'edit-asset' && !document.getElementById('asset-cair')) {
+        const form = document.getElementById('form-asset'), id = ui.modal.assetId;
+        form?.insertAdjacentHTML('afterend', '<button type="button" id="asset-cair" class="mt-2 w-full rounded-full bg-[#F1ECFF] py-2 text-xs font-bold text-[#6A48CC]">Cairkan ke pos budget</button>');
+        document.getElementById('asset-cair')?.addEventListener('click', () => openModal({ type: 'move', mode: 'cair', assetId: id }));
+      }
       collapseForms();
 
       // Transfer Budget
@@ -2867,21 +2979,102 @@
         assets: [], budgetTransfers: [], goals: [], bills: [], debts: [], transactions: [] };
     }
 
-    async function pushCloud() {
-      if (!user) return true;
-      const { error } = await sb.from('app_data').upsert({ user_id: user.id, data: state, updated_at: new Date().toISOString() });
-      if (error) { showToast('Belum tersinkron, cek internet', 'error'); return false; }
-      localStorage.removeItem(STORAGE_KEY + '_dirty');
-      return true;
+    // ====== SINKRONISASI AMAN BANYAK PERANGKAT ======
+    let base = null, stamp = null, queue = Promise.resolve();
+    const clone = v => v === undefined ? v : JSON.parse(JSON.stringify(v));
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+
+    // Gabungkan perubahan perangkat ini (mine) dan perangkat lain (theirs) terhadap versi terakhir (old)
+    function merge(old, mine, theirs) {
+      if (same(mine, theirs)) return mine;
+      if (same(mine, old)) return theirs;
+      if (same(theirs, old)) return mine;
+      if (Array.isArray(mine) && Array.isArray(theirs)) {
+        const key = x => isObj(x) && x.id !== undefined ? 'id:' + x.id : JSON.stringify(x);
+        const index = list => new Map((Array.isArray(list) ? list : []).map(x => [key(x), x]));
+        const o = index(old), m = index(mine), t = index(theirs);
+        const keys = [...new Set([...m.keys(), ...t.keys()])];
+        return keys.filter(k => !(o.has(k) && (!m.has(k) || !t.has(k))))
+          .map(k => m.has(k) && t.has(k) ? merge(o.get(k), m.get(k), t.get(k)) : (m.has(k) ? m.get(k) : t.get(k)));
+      }
+      if (isObj(mine) && isObj(theirs)) {
+        const out = {};
+        new Set([...Object.keys(mine), ...Object.keys(theirs)]).forEach(k => {
+          const v = merge(old?.[k], mine[k], theirs[k]);
+          if (v !== undefined) out[k] = v;
+        });
+        return out;
+      }
+      return mine;
     }
+
+    function remember(data, at) {
+      base = clone(data); stamp = at;
+      try { localStorage.setItem(STORAGE_KEY + '_base', JSON.stringify(base)); } catch (e) {}
+    }
+
+    const fetchRow = () => sb.from('app_data').select('data, updated_at').eq('user_id', user.id).maybeSingle();
+
+    function absorb(row) {
+      // bulan dan mode sembunyi saldo tetap milik perangkat masing-masing
+      const { activeMonth, hideBalance } = state;
+      state = merge(base, state, row.data);
+      Object.assign(state, { activeMonth, hideBalance });
+      remember(row.data, row.updated_at);
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    function pushCloud() {
+      queue = queue.then(doPush, doPush);
+      return queue;
+    }
+
+    async function doPush() {
+      if (!user) return true;
+      for (let tries = 0; tries < 4; tries++) {
+        const sent = clone(state), at = new Date().toISOString();
+        const q = stamp
+          ? sb.from('app_data').update({ data: sent, updated_at: at }).eq('user_id', user.id).eq('updated_at', stamp)
+          : sb.from('app_data').insert({ user_id: user.id, data: sent, updated_at: at });
+        const { data, error } = await q.select('updated_at');
+        if (!error && data?.length) {
+          remember(sent, data[0].updated_at);
+          if (same(sent, state)) localStorage.removeItem(STORAGE_KEY + '_dirty');
+          return true;
+        }
+        if (error && error.code !== '23505') break;
+        const row = await fetchRow();
+        if (row.error || !row.data) break;
+        absorb(row.data);
+        if (!ui.modal) render();
+      }
+      showToast('Belum tersinkron, cek internet', 'error');
+      return false;
+    }
+
+    async function pull() {
+      if (!user || document.hidden || ui.modal) return;
+      if (localStorage.getItem(STORAGE_KEY + '_dirty')) return pushCloud();
+      const row = await fetchRow();
+      if (row.data && row.data.updated_at !== stamp && !ui.modal) { absorb(row.data); render(); }
+    }
+    document.addEventListener('visibilitychange', pull);
+    window.addEventListener('online', pull);
+    setInterval(pull, 20000);
 
     async function enterUser(u) {
       STORAGE_KEY = 'istriyacu_u_' + u.id;
-      const { data, error } = await sb.from('app_data').select('data').eq('user_id', u.id).maybeSingle();
+      const { data, error } = await sb.from('app_data').select('data, updated_at').eq('user_id', u.id).maybeSingle();
       if (error) return authScreen('login', 'Data belum bisa dimuat (' + (error.code || '-') + '): ' + error.message);
       user = u;
       const dirty = localStorage.getItem(STORAGE_KEY + '_dirty');
-      state = dirty ? loadState() : (data ? data.data : emptyState());
+      if (!data) { state = dirty ? loadState() : emptyState(); stamp = null; base = null; }
+      else if (dirty) {
+        state = loadState();
+        try { base = JSON.parse(localStorage.getItem(STORAGE_KEY + '_base')); } catch (e) { base = null; }
+        absorb(data);
+      } else { state = clone(data.data); remember(data.data, data.updated_at); }
       if (dirty || !data) pushCloud();
       openApp();
     }
@@ -2909,8 +3102,8 @@
       if (user) {
         clearTimeout(syncTimer);
         const ok = await pushCloud();
-        if (ok) localStorage.removeItem(STORAGE_KEY);
-        await sb.auth.signOut();
+        if (ok) [STORAGE_KEY, STORAGE_KEY + '_base', STORAGE_KEY + '_dirty'].forEach(k => localStorage.removeItem(k));
+        await sb.auth.signOut({ scope: 'local' });
       }
       location.reload();
     }
@@ -3138,12 +3331,20 @@
       document.querySelectorAll('body span, body p, body b, body h1, body h2, body div').forEach(el => {
         if (el.children.length || !/\d\.\d{3}/.test(el.textContent) || !el.offsetParent) return;
         const box = el.parentElement;
+        // ukur ulang dari ukuran asli, karena gaya halaman bisa belum termuat saat diukur pertama kali
+        if (el.dataset.fit !== undefined) el.style.setProperty('font-size', el.dataset.fit, 'important'); else el.dataset.fit = el.style.fontSize;
         let size = parseFloat(getComputedStyle(el).fontSize);
-        const over = () => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 || el.getBoundingClientRect().right > box.getBoundingClientRect().right + 1 || box.scrollWidth > box.clientWidth + 1;
+        const over = () => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 || el.getBoundingClientRect().right > box.getBoundingClientRect().right + 1;
         if (el.textContent.length < 18) el.style.whiteSpace = 'nowrap';
-        while (size > 7 && over()) el.style.setProperty('font-size', (size -= 0.5) + 'px', 'important');
+        const min = Math.max(8, size * 0.75);
+        while (size > min && over()) el.style.setProperty('font-size', (size -= 0.5) + 'px', 'important');
       });
     }
+
+    const refit = () => [300, 1200, 3000].forEach(ms => setTimeout(fitNumbers, ms));
+    window.addEventListener('load', refit);
+    window.addEventListener('resize', refit);
+    document.addEventListener('click', refit);
 
     function extras() {
       const view = document.querySelector('.view-enter');
